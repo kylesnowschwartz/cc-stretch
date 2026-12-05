@@ -2,18 +2,20 @@
 
 cc-stretch is a Claude Code plugin that makes replies short. Claude writes a short form and a long
 form of each part of a reply, and you see the short form. Click it and the long form opens in the
-same place. Click `«` and it closes. Claude is told which parts you opened. This is called stretchtext, and each
+same place. Click `«` and it closes. With your next message, Claude is told which parts
+you opened. This is called stretchtext, and each
 part that opens is a stretch.
 
 ![A reply in Claude Code growing in place as phrases are clicked](docs/stretch.gif)
 
-The recording shows single phrases opening. Under the plugin's output style a reply folds by
-section instead, and a **Bottom line** block stays in view. Here the second section is open:
+The recording shows single phrases opening. Under the plugin's output style, `cc-stretch:bottom-line-stretch`,
+a reply folds by section instead. Claude ends it with a **Bottom line** block, a short summary
+that is never folded. Here the second section is open:
 
 ![A reply with three sections, each folded to one underlined sentence behind an arrow; the second section is open, and a Bottom line paragraph ends the reply](docs/sections.png)
 
 This repository is a maintained copy of [pro-vi/cc-stretch](https://github.com/pro-vi/cc-stretch).
-It adds the output style, the fold arrows, the on and off command, and an extension for the
+It adds the output style, the `▸` and `▾` fold arrows, the `/cc-stretch:stretch` command, and an extension for the
 [pi coding agent](https://github.com/earendil-works/pi).
 
 ## What you need
@@ -61,12 +63,13 @@ Change these in `/plugin`, under Configure options.
 | `motion` | How a stretch opens: `grow`, `fast`, `instant` or `auto` | `auto` |
 | `marks`, `highlight` | How a closed stretch is marked | underline |
 | `systemPromptGuide` | Sends Claude the rules for phrase stretches | on |
-| `filterWhileStreaming` | Shows short forms while a reply streams | on |
+| `filterWhileStreaming` | While Claude is still writing a reply, shows only the short forms | on |
 
 ## Limits
 
-- **Managed settings, Team and Enterprise accounts:** Claude Code skips the hooks behind
-  `systemPromptGuide` and `filterWhileStreaming`, so `/cc-stretch:stretch` alone gives no stretches.
+- **Managed settings, Team and Enterprise accounts:** Claude Code skips the two parts of the
+  plugin behind `systemPromptGuide` and `filterWhileStreaming`. Claude then never gets the rules for
+  phrase stretches, so `/cc-stretch:stretch` alone gives no stretches.
   Use the `cc-stretch:bottom-line-stretch` output style, which holds its own rules, and turn both
   settings off to stop the notice about skipped hooks.
 - **Cost:** Claude writes both forms, so a reply costs about as many tokens as before.
