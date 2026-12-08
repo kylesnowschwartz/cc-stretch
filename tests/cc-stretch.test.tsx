@@ -2,12 +2,13 @@ import type { On, PromptChangeInput, PromptEditInput, RenderSurface, SessionMess
 import { describe, expect, mock, test as plainTest } from 'claude-code/testing'
 import type { Engine } from 'claude-code/testing'
 
-import { durationOf, FAST_MS, grow } from '../hooks/grow'
-import { GUIDE } from '../hooks/guide'
+import { durationOf, FAST_MS, grow, motionOf } from '../hooks/grow'
 import { contrastOn } from '../hooks/contrast'
+import { GUIDE, takesTrialGuide } from '../hooks/guide'
 import { DEFAULT_LOOK, lookOf, marksSetting } from '../hooks/look'
-import { hrefAt, layout, leadInOf, link, linkAt, namesOf, sectionOf, tint, widthOf, withLeadIns } from '../hooks/layout'
+import { asArriving, foldArrow, frameAsMarkdown, gutterOf, hrefAt, layout, leadInOf, link, linkAt, namesOf, sectionOf, tint, widthOf, withCloser, withLeadIns } from '../hooks/layout'
 import { closeAfter, hideLongForms, newStreamState, paragraphsOf, parse, stretches } from '../hooks/parse'
+import type { Stretch } from '../hooks/parse'
 import Reply from '../hooks/reply'
 import { test } from './switched-on'
 
@@ -26,9 +27,18 @@ const FULLSCREEN = { columns: 100, rows: 40, isFullscreen: true }
 const MAIN_SCREEN = { columns: 100, rows: 40, isFullscreen: false }
 const HREF = 'https://cc-stretch.invalid/'
 const FIRST = 'paragraph-0'
-// The dark theme's colours for a closed stretch's tinted highlight, and for the words it adds once open, by place.
+// The dark palette's colours for a closed stretch's tinted highlight, and for the words it adds once open, by place.
 const DEEP = ['#403002', '#2c2240', '#122623', '#361e16'] as const
 const SOFT = ['#ffdd77', '#d3bdff', '#9ac5c0', '#e9b4a3'] as const
+/** The theme row of the settings menu, as `config.list` gives it, holding the setting `value`. */
+const themeRow = (value: string) => ({ key: 'theme', label: 'Theme', kind: 'choice', value, provider: { plugin: 'engine', tier: 'core' }, isLocked: false }) as const
+const COMPOSE = {
+  model: 'claude-opus-5-5',
+  promptModel: 'claude-opus-5-5',
+  tools: [],
+  outputStyle: null,
+  traits: [],
+} as const
 
 const mountReply = ($: Engine, viewport: typeof FULLSCREEN, text = REPLY, surface: 'terminal' | 'desktop' = 'terminal', requestId = 'reply-1') =>
   $.ui.mount({
@@ -61,6 +71,9 @@ const rowsOf = async (ui: Mounted, key = FIRST): Promise<string[]> => {
   return (Array.isArray(children) ? children.flat(Infinity) : [children]).map(textOf)
 }
 const textIn = async (ui: Mounted, key = FIRST) => (await rowsOf(ui, key)).join('\n')
+/** The colour of each Text a paragraph's Client draws that reads `text`, spaces around it aside, in reading order. */
+const coloursOf = async (ui: Mounted, text: string, key = FIRST) =>
+  (await ui.findAll({ type: 'Text', in: key })).filter(piece => piece.text?.trim() === text).map(piece => piece.props.color)
 
 /** Presses `phrase` where the Client drew it, as a mouse does: down, then up. The last one when `last`. */
 const pressOn = async (ui: Mounted, phrase: string, { key = FIRST, last = false } = {}) => {
@@ -99,15 +112,17 @@ const toasts = (on: On) => {
 
 describe('grow', () => {
   const NELSON = 'Stretchtext, a kind of hypertext, is basically a form of writing closely related to other prose.'
-  const plain = (text: string, progress: number, short = 'Stretchtext is a form of writing.') =>
-    grow(short, parse(text), progress, () => '')
+  // A frame part of the way through is marked as arriving (asArriving); its text is read without the marks.
+  const unmarked = (frame: string) => frame.replace(/[\ufdd5\ufdd6]/g, '')
+  const at = (short: string, long: string, progress: number) => unmarked(grow(short, parse(long), progress, () => ''))
+  const plain = (text: string, progress: number, short = 'Stretchtext is a form of writing.') => at(short, text, progress)
 
-  test('starts from the short form and ends at the long form', async () => {
-    expect(plain(NELSON, 0)).toBe('Stretchtext, is a form of writing')
+  test('starts as the short form is written and ends as the long form is', async () => {
+    expect(plain(NELSON, 0)).toBe('Stretchtext is a form of writing.')
     expect(plain(NELSON, 1)).toBe(NELSON)
   })
 
-  test('opens every seam at once, keeping the anchors in order', async () => {
+  test('opens every seam at once, keeping the shared words in order', async () => {
     const half = plain(NELSON, 0.5)
     expect(half).toMatch(/^Stretchtext, a .*is .*a form of writing closely/)
     expect(half.split(/\s+/).every(word => NELSON.includes(word))).toBe(true)
@@ -115,24 +130,87 @@ describe('grow', () => {
     expect(half.length).toBeLessThan(NELSON.length)
   })
 
-  test('grows to the left of an anchor and to the right of the last', async () => {
-    expect(grow('cache', parse('the stale cache'), 0.5, () => '')).toBe('stale cache')
-    expect(grow('cache', parse('cache of old modules'), 0.5, () => '')).toBe('cache of ')
+  test('grows to the left of a shared word and to the right of the last, and no space waits for a word', async () => {
+    expect(at('cache', 'the stale cache', 0.5)).toBe('stale cache')
+    expect(at('cache', 'cache of old modules', 0.5)).toBe('cache of')
+    expect(plain(NELSON, 0.1)).toBe('Stretchtext, is a form of writing closely.')
   })
 
-  test('a nested stretch holding the short words anchors them, and a later repeat does not', async () => {
+  test('a word written another way stays as the short form wrote it until a word arrives beside it', async () => {
+    expect(at('Tests pass.', 'All tests pass.', 0.3)).toBe('Tests pass.')
+    expect(at('Tests pass.', 'All tests pass.', 0.5)).toBe('tests pass.')
+  })
+
+  test('a short form the long form keeps nothing of stands until the first word arrives, then the long form arrives in reading order', async () => {
+    expect(at('x', 'one two three four', 0)).toBe('x')
+    expect(at('x', 'one two three four', 0.5)).toBe('one two')
+  })
+
+  test('a nested stretch stands in for the short form\'s words it reads as once it arrives', async () => {
     const long = parse('wraps values, plus {{a way to chain|two operations, a way to chain}} functions. You have to try it.')
-    const shown = grow('wraps values, plus a way to chain functions.', long, 0, nested => `[${nested.short}]`)
-    expect(shown).toBe('wraps values, plus [a way to chain] functions.')
+    expect(grow('wraps values, plus a way to chain functions.', long, 0, nested => `[${nested.short}]`)).toBe('wraps values, plus a way to chain functions.')
+    expect(grow('wraps values, plus a way to chain functions.', long, 1, nested => `[${nested.short}]`)).toBe('wraps values, plus [a way to chain] functions. You have to try it.')
   })
 
-  test('punctuation standing after an anchor stays with it', async () => {
+  test('punctuation the long form sets apart is its own, and the short form\'s stays until then', async () => {
     const long = parse('In short, it returns {{a value|a value, wrapped}} .')
-    expect(grow('it returns a value.', long, 0, nested => `[${nested.short}]`)).toBe('it returns [a value] .')
+    expect(grow('it returns a value.', long, 0, nested => `[${nested.short}]`)).toBe('it returns a value.')
+    expect(grow('it returns a value.', long, 1, nested => `[${nested.short}]`)).toBe('In short, it returns [a value] .')
   })
 
-  test('a long form without the short words arrives in reading order', async () => {
-    expect(grow('x', parse('one two three four'), 0.5, () => '')).toBe('one two ')
+  test('a markdown link the long form adds in place of words arrives whole, the words standing until it does', async () => {
+    const long = parse('The [forum thread](https://x.invalid/t) reports it, twice.')
+    const frames = Array.from({ length: 21 }, (_, step) => unmarked(grow('The forum thread reports it.', long, step / 20, () => '')))
+    expect(frames[0]).toBe('The forum thread reports it.')
+    expect(frames.at(-1)).toBe('The [forum thread](https://x.invalid/t) reports it, twice.')
+    expect(frames.every(frame => frame.includes('forum thread](https://x.invalid/t)') !== frame.includes('The forum thread'))).toBe(true)
+    // A link both forms hold stands throughout.
+    expect(at('See [the docs](https://x.invalid/d).', 'See [the docs](https://x.invalid/d) for more.', 0.3)).toMatch(/^See \[the docs\]\(https:\/\/x\.invalid\/d\)/)
+  })
+
+  test('a link the long form adds arrives whole, and no frame draws its markup', async () => {
+    const long = 'Read [the docs page](https://x.invalid/a) now, then go on.'
+    for (let step = 0; step <= 20; step += 1) {
+      const frame = grow('Read now.', parse(long), step / 20, () => '', word => tint('#d3bdff', word))
+      expect((layout(frame, 200)[0] ?? []).map(run => run.text).join('')).not.toMatch(/[[\]()]/)
+    }
+    const runs = layout(grow('Read now.', parse(long), 1, () => '', word => tint('#d3bdff', word)), 200)[0] ?? []
+    expect(runs.filter(run => run.href).map(run => [run.text, run.tint, run.href])).toEqual([['the docs page', '#d3bdff', 'https://x.invalid/a']])
+  })
+
+  test('a file\'s name gives way to its path when the path arrives', async () => {
+    expect(grow('result.md', parse('logs/r69/result.md'), 0, () => '')).toBe('result.md')
+    expect(grow('result.md', parse('logs/r69/result.md'), 1, () => '')).toBe('logs/r69/result.md')
+  })
+
+  // The paragraph as the screen draws it, at a width that wraps it: a stretch closed, or open with no
+  // «, or growing, at its first and its last frame.
+  describe('nothing moves when a stretch turns into or out of its short form', () => {
+    const drawnWith = (middle: string) => layout(`It is said that ${middle} And so on.`, 28).map(row => row.map(run => run.text).join(''))
+    const nested = (stretch: Stretch) => link('open', stretch.key, stretch.short)
+    const paint = (word: string) => tint(SOFT[0], word)
+    // The first frame of a growth and the last of a shrink, and the last of a growth and the first of
+    // a shrink, at the progress the frame clock reaches them.
+    const NEAR = 0.0001
+    for (const [name, short, long] of [
+      ['punctuation the long form changes', 'The build fails on a stale cache.', 'The CI build fails, about one run in five, on a stale dependency cache keyed only by `package.json`.'],
+      ['a word in another case', 'Tests pass.', 'All tests pass, on both machines.'],
+      ['a short form the long form keeps nothing of', 'Done.', 'Every step finished without an error.'],
+      ['a nested stretch', 'A monad wraps values.', 'In programming, a monad {{wraps values|wraps plain values in a context}} and chains steps.'],
+      ['a long form over several lines', 'Two files changed.', 'Two files changed:\n\n- `a.ts`\n- `b.ts`'],
+      ['an underscore the short form leaves unpaired', 'Set _id first.', 'Set _id first, then the rest of the record.'],
+      ['a star the long form leaves unpaired', 'Match the files.', 'Match the *.ts files, and only those.'],
+      ['Chinese', '核心是道，与无为。', '《道德经》的核心是道，也就是万物运行的根本规律，与人顺着道去做事的无为。'],
+    ] as const) {
+      test(name, async () => {
+        const [stretch] = stretches(parse(`{{${short}|${long}}}`))
+        if (stretch?.long === undefined) throw new Error('no stretch')
+        const closed = drawnWith(link('open', stretch.key, stretch.short))
+        const open = drawnWith(grow(stretch.short, stretch.long, 1, nested, paint))
+        for (const progress of [0, NEAR]) expect(drawnWith(grow(stretch.short, stretch.long, progress, nested, paint))).toEqual(closed)
+        expect(drawnWith(grow(stretch.short, stretch.long, 1 - NEAR, nested, paint))).toEqual(open)
+      })
+    }
   })
 })
 
@@ -382,19 +460,6 @@ describe('streaming', () => {
     expect(searches).toBe(0)
     await ui.unmount()
   })
-
-  test('with filterWhileStreaming off, a streaming reply shows its markup and the finished reply is still drawn closed', { options: { filterWhileStreaming: false } }, async ($, on) => {
-    on('classic.MessageDisplay', () => ({}))
-    on('session.surfaces', () => ({ value: ['terminal'] }))
-    on('session.messages', () => ({ value: [] }))
-    const flush = (index: number, delta: string, final = false) =>
-      $.classic.MessageDisplay({ turn_id: 't', message_id: 'm', index, final, delta })
-    expect((await flush(0, 'A monad is {{a wrapper|a wrapper, like')).displayContent).toBeUndefined()
-    expect((await flush(1, 'Maybe or List,}} with two operations.', true)).displayContent).toBeUndefined()
-    const ui = await mountReply($, FULLSCREEN, 'A monad is {{a wrapper|a wrapper, like Maybe or List,}} with two operations.')
-    expect(await textIn(ui)).toBe('A monad is a wrapper with two operations.')
-    await ui.unmount()
-  })
 })
 
 describe('parse', () => {
@@ -436,7 +501,7 @@ describe('parse', () => {
       expect(keys('{{a|{{b|x\n~~~~\ncode\n~~~~ }} }}\nafter {{c|d}}')).toEqual([['a', true], ['a › b', true], ['c', true]])
     })
 
-    test('a fence line with other text after it, or outside every stretch, does not close the block', async () => {
+    test('does not close the block for a fence line with other text after it, or one outside every stretch', async () => {
       const [held] = parse('{{a|x\n```\n``` }} more\n```\n}} after')
       expect(held).toMatchObject({ isClosed: true, long: ['x\n```\n``` }} more\n```\n'] })
       expect(parse('```\ncode\n```}}\n{{a|b}}')).toEqual(['```\ncode\n```}}\n{{a|b}}'])
@@ -567,6 +632,204 @@ describe('layout', () => {
     expect(rows[1]?.map(run => run.text).join('')).toBe('  let x = {{y}}')
   })
 
+  describe('a table', () => {
+    const textOfRow = (row: { text: string }[]) => row.map(run => run.text).join('')
+    const drawn = (text: string, width = 80) => layout(text, width).map(textOfRow)
+
+    // The frames below are the ones Claude Code 2.1.332 drew for the same markdown in a paragraph of its own.
+    test('is drawn in a frame, each column as wide as its widest cell, with a rule under every row', async () => {
+      expect(drawn('| Red | Blue | Green |\n|---|---|---|\n| Cat | Dog | Bird |\n| One | Two | Three |')).toEqual([
+        '┌─────┬──────┬───────┐',
+        '│ Red │ Blue │ Green │',
+        '├─────┼──────┼───────┤',
+        '│ Cat │ Dog  │ Bird  │',
+        '├─────┼──────┼───────┤',
+        '│ One │ Two  │ Three │',
+        '└─────┴──────┴───────┘',
+      ])
+    })
+
+    test('centres a header, puts a column to the side its dashes name, and draws the markdown in a cell', async () => {
+      const rows = layout('| Item | Status | Count |\n|---|:---:|---:|\n| `npm test` | **Passed** | 12 |\n| Build step | Pending | 3 |', 80)
+      expect(rows.map(textOfRow)).toEqual([
+        '┌────────────┬─────────┬───────┐',
+        '│    Item    │ Status  │ Count │',
+        '├────────────┼─────────┼───────┤',
+        '│ npm test   │ Passed  │    12 │',
+        '├────────────┼─────────┼───────┤',
+        '│ Build step │ Pending │     3 │',
+        '└────────────┴─────────┴───────┘',
+      ])
+      expect(rows[3]?.find(run => run.text === 'npm test')?.code).toBe(true)
+      expect(rows[3]?.find(run => run.text === 'Passed')?.bold).toBe(true)
+    })
+
+    test('keeps a stretch in a cell pressable where it is drawn', async () => {
+      const rows = layout(`| Cause | Fix |\n|---|---|\n| Cache | ${link('open', 'k', 'Key it by lockfile.')} |`, 80)
+      expect(textOfRow(rows[3] ?? [])).toBe('│ Cache │ Key it by lockfile. │')
+      expect([linkAt(rows, 9, 3), linkAt(rows, 10, 3), linkAt(rows, 28, 3), linkAt(rows, 29, 3)]).toEqual([undefined, { action: 'open', key: 'k' }, { action: 'open', key: 'k' }, undefined])
+    })
+
+    test('a little wider than the region, wraps its cells: a column keeps its widest word, and the room left is shared by what each gave up', async () => {
+      // Claude Code 2.1.332 gives a table four cells fewer than an 80-cell terminal. It starts a
+      // wrapped line of "List items stretch separately" with the space the row broke at; here that space is not drawn.
+      expect(drawn('| Rule | Range | Rate | Change | Moved |\n|---|---|---|---|---|\n| Short form stands alone | All replies | Ninety percent | Up slightly | No words |\n| Long form keeps words | Stretched replies | Eighty percent | Down slightly | Two words |\n| List items stretch separately | List replies | Seventy percent | No change | None moved |', 76)).toEqual([
+        '┌────────────────────┬──────────────┬────────────┬────────────┬─────────┐',
+        '│        Rule        │    Range     │    Rate    │   Change   │  Moved  │',
+        '├────────────────────┼──────────────┼────────────┼────────────┼─────────┤',
+        '│ Short form stands  │ All replies  │ Ninety     │ Up         │ No      │',
+        '│ alone              │              │ percent    │ slightly   │ words   │',
+        '├────────────────────┼──────────────┼────────────┼────────────┼─────────┤',
+        '│ Long form keeps    │ Stretched    │ Eighty     │ Down       │ Two     │',
+        '│ words              │ replies      │ percent    │ slightly   │ words   │',
+        '├────────────────────┼──────────────┼────────────┼────────────┼─────────┤',
+        '│ List items stretch │ List replies │ Seventy    │ No change  │ None    │',
+        '│ separately         │              │ percent    │            │ moved   │',
+        '└────────────────────┴──────────────┴────────────┴────────────┴─────────┘',
+      ])
+    })
+
+    test('stands a shorter cell halfway down a row that wraps, and wraps a cell onto four lines at most', async () => {
+      const guide = '| Topic | Note |\n|---|---|\n| Guide | The guide in hooks/guide.ts is sent with every Claude Code session and asks each reply to answer on its own at its shortest, keeping anything the reader must decide or do outside every single stretch. |'
+      expect(drawn(guide, 76)).toEqual([
+        '┌───────┬──────────────────────────────────────────────────────────────────┐',
+        '│ Topic │                               Note                               │',
+        '├───────┼──────────────────────────────────────────────────────────────────┤',
+        '│       │ The guide in hooks/guide.ts is sent with every Claude Code       │',
+        '│ Guide │ session and asks each reply to answer on its own at its          │',
+        '│       │ shortest, keeping anything the reader must decide or do outside  │',
+        '│       │ every single stretch.                                            │',
+        '└───────┴──────────────────────────────────────────────────────────────────┘',
+      ])
+      // In a region of 50 cells the note would need a fifth line, so the table is written row by row.
+      expect(drawn(guide, 50).slice(0, 2)).toEqual(['Topic: Guide', 'Note: The guide in hooks/guide.ts is sent with'])
+    })
+
+    test('with a cell that would wrap onto a fifth line, is written row by row, each cell after its column’s header', async () => {
+      const rows = layout('| When | What happened |\n|---|---|\n| Morning | The sun rose slowly over the quiet hills behind our small town today. |\n| Night | The stars came out. |', 30)
+      expect(rows.map(textOfRow)).toEqual([
+        'When: Morning',
+        'What happened: The sun rose',
+        '  slowly over the quiet hills',
+        '  behind our small town today.',
+        '─'.repeat(30),
+        'When: Night',
+        'What happened: The stars came',
+        '  out.',
+      ])
+      expect(rows[0]?.[0]).toEqual({ text: 'When:', bold: true })
+    })
+
+    test('without a row of dashes under its first row, or in a code block, is written as typed', async () => {
+      expect(drawn('| a | b |\n| c | d |')).toEqual(['| a | b |', '| c | d |'])
+      expect(drawn('```\n| a | b |\n|---|---|\n```')).toEqual(['  | a | b |', '  |---|---|'])
+    })
+
+    test('reads a pipe written with a backslash as text, and is no table when its dashes are not as many as its header', async () => {
+      expect(drawn('| a \\| b | c |\n|---|---|')).toEqual(['┌───────┬───┐', '│ a | b │ c │', '└───────┴───┘'])
+      expect(drawn('| a | b |\n|---|')).toEqual(['| a | b |', '|---|'])
+      // A row's entry past the header's last column is not drawn, as in GitHub's markdown.
+      expect(drawn('| a |\n|---|\n| b | c |')).toEqual(['┌───┐', '│ a │', '├───┤', '│ b │', '└───┘'])
+    })
+
+    test('ending a long form, leaves its « a row of its own, which a press closes', async () => {
+      const rows = layout(withCloser('More words.\n\n| a | b |\n|---|---|\n| c | d |', link('close', 'k', '«'), '\n'), 40)
+      expect(rows.map(textOfRow)).toEqual(['More words.', '', '┌───┬───┐', '│ a │ b │', '├───┼───┤', '│ c │ d │', '└───┴───┘', '«'])
+      expect(linkAt(rows, 0, 7)).toEqual({ action: 'close', key: 'k' })
+      // In the desktop app's markdown the « is a paragraph of its own, not a cell the table has no column for.
+      expect(withCloser('| a | b |\n|---|---|\n| c | d |', '[«](x)', '\n\n')).toBe('| a | b |\n|---|---|\n| c | d |\n\n[«](x)')
+      expect(withCloser('More words.', '«', '\n')).toBe('More words. «')
+    })
+
+    test('arriving in a growing long form, is a table from the frame its row of dashes shows', async () => {
+      expect(drawn(asArriving('| Rule | Range'))).toEqual(['| Rule | Range'])
+      expect(drawn(asArriving('| Rule | Range |\n|---|---|\n| Today'))).toEqual([
+        '┌───────┬───────┐',
+        '│ Rule  │ Range │',
+        '├───────┼───────┤',
+        '│ Today │       │',
+        '└───────┴───────┘',
+      ])
+    })
+  })
+
+  describe('italics', () => {
+    /** A line's runs as text, each italic one between slashes. */
+    const drawn = (text: string) => (layout(text, 200)[0] ?? []).map(run => (run.italic ? `/${run.text}/` : run.text)).join('')
+
+    test('an underscore marks italics as a star does, and neither mark is drawn', () => {
+      expect(drawn('Retry _only_ on ARM, where the *only* step runs _at most once_.')).toBe('Retry /only/ on ARM, where the /only/ step runs /at most once/.')
+    })
+
+    test('an underscore inside a word, or beside another underscore, is text', () => {
+      const names = 'Call snake_case, my_var_name and __init__ here.'
+      expect(drawn(names)).toBe(names)
+    })
+
+    test('an opening mark with no closing mark on its line is text', () => {
+      const lone = 'Set _id on it, match *.ts files, or 5 * 3.'
+      expect(drawn(lone)).toBe(lone)
+    })
+
+    test('a closing mark pairs with the nearest opening mark of its kind before it', () => {
+      expect(drawn('Set _id and _name, then _commit_.')).toBe('Set _id and _name, then /commit/.')
+    })
+
+    test('italics close only on the mark that opened them', () => {
+      expect(drawn('A *star_ and star* here.')).toBe('A /star_ and star/ here.')
+      expect(drawn('An _under* and under_ here.')).toBe('An /under* and under/ here.')
+    })
+
+    test('italics of one mark hold beside an unpaired mark of the other, and inside italics of the other', () => {
+      expect(drawn('Glob *.ts, keep _id, and run it _at most once_ and *never* twice.')).toBe('Glob *.ts, keep _id, and run it /at most once/ and /never/ twice.')
+      expect(drawn('A *star _inside_ star* here.')).toBe('A /star inside star/ here.')
+      expect(drawn('Then *a _b* c_ ends.')).toBe('Then /a _b/ c_ ends.')
+    })
+
+    test('a code span, a link label and a URL keep their underscores, inside italics too', () => {
+      const runs = layout('_See `a_b` and_ [c_d](https://x.invalid/e_f) or https://x.invalid/g_h_i.', 200)[0] ?? []
+      expect(runs.map(run => run.text).join('')).toBe('See a_b and c_d or https://x.invalid/g_h_i.')
+      expect(runs.filter(run => run.italic).map(run => run.text)).toEqual(['See ', 'a_b', ' and'])
+      const link = (layout('Read _https://x.invalid/a_b_ first.', 200)[0] ?? []).find(run => run.href)
+      expect(link).toMatchObject({ text: 'https://x.invalid/a_b', href: 'https://x.invalid/a_b', italic: true })
+    })
+
+    test('a mark is read by the characters drawn beside it, passing over a pressable phrase\'s frame', () => {
+      const word = link('open', 'k', 'word')
+      const runs = layout(`${word}_x_ and _${word}_y_`, 200)[0] ?? []
+      expect(runs.map(run => run.text).join('')).toBe('word_x_ and word_y')
+      expect(runs.filter(run => run.italic).map(run => run.text)).toEqual(['word', '_y'])
+      expect(runs.filter(run => run.link).map(run => run.text)).toEqual(['word', 'word'])
+    })
+
+    test('a letter that takes two code units is a letter beside an underscore', () => {
+      for (const names of ['𝑥_a_', '_a_𝑥']) expect(drawn(names)).toBe(names)
+    })
+
+    test('an arriving mark that has met no closing mark is not drawn, and the arriving text after it is italic', () => {
+      expect(drawn(`Short, with ${asArriving('_at most')}`)).toBe('Short, with /at most/')
+      expect(drawn(`Short, with ${asArriving('_at most')} and the rest.`)).toBe('Short, with /at most/ and the rest.')
+    })
+
+    test('an unpaired mark in text already drawn stays text next to arriving text', () => {
+      expect(drawn(`Keep _id, then ${asArriving('*two more')}`)).toBe('Keep _id, then /two more/')
+    })
+
+    test('a rule or a fence line is left bare by the arriving marks, so it is still read as one', () => {
+      expect(asArriving(['a', '---', '```ts', 'b', '```'].join('\n')).split('\n').map(line => /^[\ufdd5]/.test(line))).toEqual([true, false, false, true, false])
+    })
+
+    // The mark stands in a word the short form holds too, or apart from any word, as in text without spaces.
+    for (const [short, long] of [['Use the cache.', 'Use _the cache for every build_.'], ['缓存。', '使用*缓存和索引*加速。']] as const) {
+      test(`no frame of ${long} growing from ${short} draws its opening mark before its closing one`, () => {
+        for (let step = 0; step < 20; step += 1) {
+          const frame = (layout(grow(short, parse(long), step / 20, () => ''), 200)[0] ?? []).map(run => run.text).join('')
+          expect(frame).not.toMatch(/[*_]/)
+        }
+      })
+    }
+  })
+
   test('a code span or a link label tinted word by word draws whole, and the tint ends where its words do', async () => {
     const added = (word: string) => tint('#d3bdff', word)
     const text = `${added('Run')} ${added('`claude')} ${added('plugin')} install\` and ${added('[the')} ${added('docs')} page](https://x.invalid/a) now`
@@ -622,6 +885,21 @@ describe('layout', () => {
       [['  still code', true]],
       [['after', false]],
     ])
+  })
+})
+
+describe('a frame of a growth as markdown', () => {
+  test('loses its arriving marks, and the last ** or backtick with no partner on an arriving line', () => {
+    expect(frameAsMarkdown(asArriving('the **cache key'))).toBe('the cache key')
+    expect(frameAsMarkdown(asArriving('the **cache** key'))).toBe('the **cache** key')
+    expect(frameAsMarkdown(asArriving('the **cache** key **hashes'))).toBe('the **cache** key hashes')
+    expect(frameAsMarkdown(asArriving('run `npm'))).toBe('run npm')
+    expect(frameAsMarkdown(asArriving('run `npm test` and `git'))).toBe('run `npm test` and git')
+  })
+
+  test('leaves a line that is not arriving as written', () => {
+    expect(frameAsMarkdown('the **cache key')).toBe('the **cache key')
+    expect(frameAsMarkdown(asArriving('---\nthe **cache'))).toBe('---\nthe cache')
   })
 })
 
@@ -764,9 +1042,24 @@ test('half a code span drawn by a growing long form never draws the marks of a l
   for (let frame = 0; frame < 120; frame += 1) {
     await ui.advance(16)
     const shown = await textIn(ui)
-    expect(shown).not.toMatch(/[\ufdd0-\ufdd4]/)
+    expect(shown).not.toMatch(/[\ufdd0-\ufdd6]/)
   }
   expect(await textIn(ui)).toBe('Run npm run test:unit -- --watch once. « Then merge main.')
+  await ui.unmount()
+})
+
+test('underscore italics in a long form grow without their marks, and an unpaired mark already drawn stays as it is', async $ => {
+  const ui = await mountReply($, FULLSCREEN, 'Keep _id. {{Short.|Short, with an _emphasised_ word and _two more_ here.}}')
+  await pressOn(ui, 'Short.')
+  for (let frame = 0; frame < 120; frame += 1) {
+    await ui.advance(16)
+    const shown = await textIn(ui)
+    expect(shown.startsWith('Keep _id. ')).toBe(true)
+    expect(shown.slice('Keep _id. '.length)).not.toContain('_')
+  }
+  expect(await textIn(ui)).toBe('Keep _id. Short, with an emphasised word and two more here. «')
+  const italic = (await ui.findAll({ type: 'Text', in: FIRST })).filter(piece => piece.props.italic === true).map(piece => piece.text)
+  expect(italic).toEqual(['emphasised', 'two more'])
   await ui.unmount()
 })
 
@@ -1052,6 +1345,42 @@ describe('selecting text', () => {
     await ui.unmount()
   })
 
+  test('holding the second press of a double-click and dragging extends the selection by whole words in either direction', async ($, on) => {
+    const copies = clipboard(on)
+    const ui = await mountReply($, FULLSCREEN)
+    const row = await firstRowOf(ui)
+    const buildAt = { x: row.indexOf('build') + 2, y: 0 }
+    // Press 1 on "build", release; press 2 on "build" held down, drag onto first letter of "fails", then release.
+    await ui.pointer({ type: 'down', ...buildAt, button: 'left', in: FIRST })
+    await ui.pointer({ type: 'up', ...buildAt, button: 'left', in: FIRST })
+    await ui.pointer({ type: 'down', ...buildAt, button: 'left', in: FIRST })
+    await ui.pointer({ type: 'move', x: row.indexOf('fails'), y: 0, button: 'left', in: FIRST })
+    const forwardSelected = (await ui.findAll({ type: 'Text', in: FIRST })).filter(piece => piece.props.inverse === true).map(piece => piece.text).join('')
+    expect(forwardSelected).toBe('build fails')
+    await ui.pointer({ type: 'up', x: row.indexOf('fails'), y: 0, button: 'left', in: FIRST })
+    expect(copies.at(-1)).toBe('build fails')
+
+    // Wait out the double-click window, then double-click "build" and drag left onto "The".
+    const until = performance.now() + 520
+    while (performance.now() < until) continue
+    await ui.pointer({ type: 'down', ...buildAt, button: 'left', in: FIRST })
+    await ui.pointer({ type: 'up', ...buildAt, button: 'left', in: FIRST })
+    await ui.pointer({ type: 'down', ...buildAt, button: 'left', in: FIRST })
+    await ui.pointer({ type: 'move', x: 2, y: 0, button: 'left', in: FIRST })
+    await ui.pointer({ type: 'up', x: 2, y: 0, button: 'left', in: FIRST })
+    expect(copies.at(-1)).toBe('The build')
+    await ui.unmount()
+  })
+
+  test('an identifier that gains call or column parentheses keeps its word anchored while the arguments grow after it', async () => {
+    const short = 'a missing index on orders'
+    const long = parse('a missing index on orders(organization_id, created_at)')
+    const paint = (w: string) => `<${w}>`
+    expect(grow(short, long, 0, s => s.short, paint)).toBe('a missing index on orders')
+    expect(grow(short, long, 0.5, s => s.short, paint)).toBe(asArriving('a missing index on orders<(organization_id,>'))
+    expect(grow(short, long, 1, s => s.short, paint)).toBe('a missing index on orders<(organization_id,> <created_at)>')
+  })
+
   test('a click on a short form still opens its stretch and copies nothing', async ($, on) => {
     const copies = clipboard(on)
     const ui = await mountReply($, FULLSCREEN)
@@ -1171,8 +1500,6 @@ test('in the terminal, a « after a rule or a code fence goes on its own line an
   await pressOn(ui, 'the fix', { key: 'paragraph-1' })
   await ui.advance(2000)
   const rows = await rowsOf(ui)
-  // The section's arrow stands on a line of its own, so the rule that starts its long form stays one.
-  expect(rows.slice(0, 2)).toEqual(['▾ ', expect.stringMatching(/^─+$/)])
   expect(rows.at(-2)).toMatch(/^─+$/)
   expect(rows.at(-1)).toBe('«')
   expect((await rowsOf(ui, 'paragraph-1')).slice(-2)).toEqual(['  key: 1', '«'])
@@ -1186,6 +1513,7 @@ test('the words a stretch adds take its colour, faded once another opens or the 
   const text = 'One {{cat|cat, black,}} and {{dog|dog, brown,}} here.'
   on('session.messages', () => ({ value: [{ role: 'assistant', text, toolUses: [] }] }))
   on('prompt.submit', (_, e) => ({ text: e.text, context: e.context }))
+  on('config.list', () => ({ value: [themeRow('dark')] }))
   const ui = await mountReply($, FULLSCREEN, text)
   const colourOf = async (text: string) => (await ui.findAll({ type: 'Text', in: FIRST })).find(piece => piece.text?.trim() === text)?.props.color
   await pressOn(ui, 'cat')
@@ -1207,48 +1535,39 @@ test('the words a stretch adds take its colour, faded once another opens or the 
   await ui.unmount()
 })
 
-describe('on a theme known as neither light nor dark', () => {
-  const auto = (on: On) =>
-    on('config.list', () => ({ value: [{ key: 'theme', label: 'Theme', kind: 'choice', value: 'auto', provider: { plugin: 'engine', tier: 'core' }, isLocked: false } as const] }))
-  const propsOf = async (ui: Mounted, text: string) => (await ui.findAll({ type: 'Text', in: FIRST })).find(piece => piece.text?.trim() === text)?.props
-
-  test('an open stretch draws its words and closer in the theme colour by name, not dim', async ($, on) => {
-    auto(on)
-    const ui = await mountReply($, FULLSCREEN, 'One {{cat|cat, black,}} here.')
-    await pressOn(ui, 'cat')
-    await ui.advance(2000)
-    expect(await propsOf(ui, 'black,')).toMatchObject({ color: 'warning' })
-    expect(await propsOf(ui, 'black,')).not.toHaveProperty('dimColor')
-    expect(await propsOf(ui, '«')).toMatchObject({ color: 'warning' })
-    expect(await propsOf(ui, '«')).not.toHaveProperty('dimColor')
-    await ui.unmount()
-  })
-
-  test('an older open stretch draws its words dim in its colour, the newest in its own', async ($, on) => {
-    auto(on)
-    const text = 'One {{cat|cat, black,}} and {{dog|dog, brown,}} here.'
-    on('session.messages', () => ({ value: [{ role: 'assistant', text, toolUses: [] }] }))
-    const ui = await mountReply($, FULLSCREEN, text)
+// As of Claude Code 2.1.322 the theme row holds the setting, so none of these says whether the screen is
+// light or dark; undefined leaves `config.list` unanswered, which fails the read. The custom theme's
+// name holds `light` without starting with it.
+for (const [name, rows] of [
+  ['the auto theme', [themeRow('auto')]],
+  ['a custom theme', [themeRow('custom:light-paper')]],
+  ['no theme row', []],
+  ['a settings list that fails', undefined],
+] as const) {
+  test(`under ${name} the words a stretch adds take the theme's own colours by key, and none fades`, async ($, on) => {
+    if (rows !== undefined) on('config.list', () => ({ value: [...rows] }))
+    const ui = await mountReply($, FULLSCREEN, 'One {{cat|cat, black,}} and {{dog|dog, brown,}} here.')
     await pressOn(ui, 'cat')
     await ui.advance(2000)
     await pressOn(ui, 'dog')
     await ui.advance(2000)
-    expect(await propsOf(ui, 'black,')).toMatchObject({ color: 'warning', dimColor: true })
-    expect(await propsOf(ui, 'brown,')).toMatchObject({ color: 'autoAccept' })
-    expect(await propsOf(ui, 'brown,')).not.toHaveProperty('dimColor')
+    expect(await coloursOf(ui, 'black,')).toEqual(['warning'])
+    expect(await coloursOf(ui, 'brown,')).toEqual(['autoAccept'])
+    expect(await coloursOf(ui, '«')).toEqual(['warning', 'autoAccept'])
     await ui.unmount()
   })
+}
 
-  test('under the tinted highlight a closed stretch has no background, and opened takes its place\'s colour', { options: { highlight: 'tinted' } }, async ($, on) => {
-    auto(on)
-    const ui = await mountReply($, FULLSCREEN, 'A {{one|one more}} and {{two|two more}}.')
-    expect(await propsOf(ui, 'two')).not.toHaveProperty('backgroundColor')
-    await pressOn(ui, 'two')
+for (const [theme, colour] of [['dark-daltonized', SOFT[0]], ['light-ansi', '#533b11']] as const) {
+  test(`the ${theme} theme names its palette by how its name starts`, async ($, on) => {
+    on('config.list', () => ({ value: [themeRow(theme)] }))
+    const ui = await mountReply($, FULLSCREEN, 'One {{cat|cat, black,}} here.')
+    await pressOn(ui, 'cat')
     await ui.advance(2000)
-    expect(await propsOf(ui, 'more')).toMatchObject({ color: 'autoAccept' })
+    expect(await coloursOf(ui, 'black,')).toEqual([colour])
     await ui.unmount()
   })
-})
+}
 
 test('a short form written over several lines is drawn open in the terminal too', async $ => {
   const ui = await mountReply($, FULLSCREEN, ['Two steps: {{- one', '- two|- one, first', '- two, second}}'].join('\n'))
@@ -1410,7 +1729,7 @@ describe('desktop app', () => {
   const OUTER = 'on a stale cache'
   const INNER = `${OUTER} › , set in one file`
 
-  test('a stretch is a link that grows in place, and « shrinks it with what it holds', async $ => {
+  test('a stretch is a link that opens in place, and « closes it with what it holds', async $ => {
     const ui = await mountReply($, FULLSCREEN, REPLY, 'desktop')
     const press = (action: 'open' | 'close', key: string) => ui.press({ key: 'stretch', link: { href: linkTo(action, key) } })
     expect(await ui.find({ type: 'Client' })).toBeUndefined()
@@ -1432,6 +1751,89 @@ describe('desktop app', () => {
     expect(await shown(ui)).toContain('Braces in code stay: `{{a|b}}`.')
     await press('open', 'The fix is one line.')
     expect(await shown(ui)).toContain('key: {{hash}}')
+    await ui.unmount()
+  })
+
+  test('with a clock, a press grows the long form open over several redraws, and « shrinks it shut', async ($, on) => {
+    const clock = mock.clock(on)
+    const ui = await mountReply($, FULLSCREEN, REPLY, 'desktop')
+    const opened = `The build fails because the cache key hashes only \`package.json\`[, set in one file](${linkTo('open', INNER)}) [«](${linkTo('close', OUTER)}).`
+    const closed = `The build fails [on a stale cache](${linkTo('open', OUTER)}).`
+    const firstLine = async () => (await shown(ui)).split('\n')[0] ?? ''
+    /** What each redraw shows as the clock moves two seconds on, a tenth at a time. */
+    const frames = async () => {
+      const seen: string[] = []
+      for (let tick = 0; tick < 20; tick++) {
+        await clock.advance(100)
+        const frame = await firstLine()
+        if (seen.at(-1) !== frame) seen.push(frame)
+      }
+      return seen
+    }
+
+    await ui.press({ key: 'stretch', link: { href: linkTo('open', OUTER) } })
+    // The growth starts as the short form is written, with no link to press, and no « until it ends.
+    expect(await firstLine()).toBe('The build fails on a stale cache.')
+    const opening = await frames()
+    expect(opening.length).toBeGreaterThan(4)
+    expect(opening.at(-1)).toBe(opened)
+    for (const frame of opening.slice(0, -1)) expect(frame).not.toContain('«')
+
+    await ui.press({ key: 'stretch', link: { href: linkTo('close', OUTER) } })
+    // The shrinking starts as the long form is written, its « gone.
+    expect(await firstLine()).toBe(opened.replace(/ \[«\]\([^)]*\)/, ''))
+    const closing = await frames()
+    expect(closing.length).toBeGreaterThan(4)
+    expect(closing.at(-1)).toBe(closed)
+
+    // A stretch open inside one that shrinks stays open until the shrinking ends, and is closed when
+    // its parent next opens.
+    await ui.press({ key: 'stretch', link: { href: linkTo('open', OUTER) } })
+    await frames()
+    await ui.press({ key: 'stretch', link: { href: linkTo('open', INNER) } })
+    await frames()
+    expect(await firstLine()).toContain(', set in `ci/cache.ts`')
+    await ui.press({ key: 'stretch', link: { href: linkTo('close', OUTER) } })
+    expect(await firstLine()).toContain(', set in `ci/cache.ts`')
+    expect((await frames()).at(-1)).toBe(closed)
+    await ui.press({ key: 'stretch', link: { href: linkTo('open', OUTER) } })
+    expect((await frames()).at(-1)).toBe(opened)
+
+    // A long form of several lines opens at once, clock or no clock.
+    await ui.press({ key: 'stretch', link: { href: linkTo('open', 'The fix is one line.') } })
+    expect(await shown(ui)).toContain(`key: {{hash}}\n\`\`\`\n\n[«](${linkTo('close', 'The fix is one line.')})`)
+    await ui.unmount()
+  })
+
+  test('a press that lands while a stretch grows or shrinks ends that at once and starts its own', async ($, on) => {
+    const clock = mock.clock(on)
+    const text = 'First {{the cache is stale|the cache is stale because its key never changes}}. Then {{one line fixes it|one line in the workflow file fixes it}}.'
+    const ui = await mountReply($, FULLSCREEN, text, 'desktop')
+    const press = (action: 'open' | 'close', key: string) => ui.press({ key: 'stretch', link: { href: linkTo(action, key, text) } })
+    const first = `the cache is stale because its key never changes [«](${linkTo('close', 'the cache is stale', text)})`
+    const second = `one line in the workflow file fixes it [«](${linkTo('close', 'one line fixes it', text)})`
+
+    await press('open', 'the cache is stale')
+    await clock.advance(200)
+    expect(await shown(ui)).not.toContain('«')
+    await press('open', 'one line fixes it')
+    // The first is open at once, with its «; the second has begun, with none yet.
+    expect(await shown(ui)).toContain(first)
+    expect(await shown(ui)).not.toContain(second)
+    await clock.advance(2000)
+    expect(await shown(ui)).toBe(`First ${first}. Then ${second}.`)
+
+    await press('close', 'the cache is stale')
+    await clock.advance(200)
+    await press('close', 'one line fixes it')
+    // The first is a link again at once, while the second shrinks.
+    expect(await shown(ui)).toContain(`First [the cache is stale](${linkTo('open', 'the cache is stale', text)}).`)
+    await clock.advance(2000)
+    const settled = `First [the cache is stale](${linkTo('open', 'the cache is stale', text)}). Then [one line fixes it](${linkTo('open', 'one line fixes it', text)}).`
+    expect(await shown(ui)).toBe(settled)
+    // Nothing is left running: more time changes nothing.
+    await clock.advance(5000)
+    expect(await shown(ui)).toBe(settled)
     await ui.unmount()
   })
 
@@ -1551,346 +1953,179 @@ test('a stretch still streaming shows its short form and none of its markup', as
   await ui.unmount()
 })
 
-describe('the stretchtext switch', () => {
-  /** /cc-stretch:stretch typed at the prompt, with `args` after it. */
-  const runStretch = async ($: Engine, args = '') =>
-    (await $.command.run({ command: 'cc-stretch:stretch', args, origin: { kind: 'composer' }, presentation: { isFullscreen: true, columns: 100 } })).text
-  /** The context each typed prompt carries to the model, as the plugin leaves it; undefined for none. */
-  const contexts = (on: On, replies = [REPLY]) => {
-    on('session.messages', () => ({
-      value: [{ role: 'user', text: 'why does CI fail?', toolUses: [] }, ...replies.map(text => ({ role: 'assistant' as const, text, toolUses: [] }))],
+test('the system prompt carries the guide while something draws', async ($, on) => {
+  on('prompt.compose', () => ({ sections: [{ id: 'intro', text: 'You are Claude Code.', scope: 'shared' }] }))
+  const drawn = await $.prompt.compose({ ...COMPOSE, surfaces: ['terminal'] })
+  expect(drawn.sections.at(-1)?.id).toBe('cc-stretch:guide')
+  const headless = await $.prompt.compose({ ...COMPOSE, surfaces: [] })
+  expect(headless.sections.some(s => s.id === 'cc-stretch:guide')).toBe(false)
+})
+
+describe('a guide on trial', () => {
+  const FILE = '/guides/candidate.txt'
+  /** Answers the session's id and the file's text, or its failure to be read, as given; returns what was read: file paths, and `id` for each read of the session's id. */
+  const guideUnder = (on: On, id: string, file: () => string) => {
+    const reads: string[] = []
+    on('prompt.compose', () => ({ sections: [] }))
+    on('session.id', () => {
+      reads.push('id')
+      return { value: id }
+    })
+    on('fs.read', (_, e) => {
+      reads.push(e.path)
+      return { value: file() }
+    })
+    return reads
+  }
+  const guide = async ($: Engine) => (await $.prompt.compose({ ...COMPOSE, surfaces: ['terminal'] })).sections.at(-1)?.text
+
+  test('about half of all session ids take it, and the same id always falls the same way', async () => {
+    const taking = Array.from({ length: 2000 }, (_, i) => `session-${i}`).filter(takesTrialGuide).length
+    expect([taking > 900, taking < 1100]).toEqual([true, true])
+    expect([takesTrialGuide('session-1'), takesTrialGuide('session-4')]).toEqual([true, false])
+  })
+
+  test('a session its id picks carries the file\'s text, the one it first read, to its end', { options: { trialGuide: ` ${FILE} ` } }, async ($, on) => {
+    let text = 'A guide on trial.\n'
+    const reads = guideUnder(on, 'session-1', () => text)
+    expect(await guide($)).toBe('A guide on trial.')
+    text = 'Edited since.'
+    expect(await guide($)).toBe('A guide on trial.')
+    expect(reads).toEqual(['id', FILE])
+  })
+
+  test('a session its id does not pick keeps the plugin\'s guide, and the file is not read', { options: { trialGuide: FILE } }, async ($, on) => {
+    const reads = guideUnder(on, 'session-4', () => 'A guide on trial.')
+    expect(await guide($)).toBe(GUIDE)
+    expect(await guide($)).toBe(GUIDE)
+    expect(reads).toEqual(['id'])
+  })
+
+  test('a file that cannot be read leaves the plugin\'s guide', { options: { trialGuide: FILE } }, async ($, on) => {
+    guideUnder(on, 'session-1', () => {
+      throw new Error('ENOENT')
+    })
+    expect(await guide($)).toBe(GUIDE)
+  })
+
+  test('an empty file leaves the plugin\'s guide', { options: { trialGuide: FILE } }, async ($, on) => {
+    guideUnder(on, 'session-1', () => ' \n')
+    expect(await guide($)).toBe(GUIDE)
+  })
+
+  test('with no file named, every session keeps the plugin\'s guide and nothing is read', async ($, on) => {
+    const reads = guideUnder(on, 'session-1', () => 'A guide on trial.')
+    expect(await guide($)).toBe(GUIDE)
+    expect(reads).toEqual([])
+  })
+})
+
+describe('a guide Claude Code never asks for', () => {
+  const ASKED: SessionMessage[] = [
+    { role: 'user', text: 'why does CI fail?', toolUses: [] },
+    { role: 'assistant', text: 'The cache is stale.', toolUses: [] },
+  ]
+  /** The dim lines the plugin writes into the transcript, with the session's messages read from `session.messages`. */
+  const session = (on: On) => {
+    const held: { said: string[]; messages: SessionMessage[] } = { said: [], messages: [] }
+    on('ui.log', (_, e) => {
+      held.said.push(e.text)
+      return { value: undefined }
+    })
+    on('session.messages', () => ({ value: held.messages }))
+    on('prompt.submit', (_, e) => ({ text: e.text, context: e.context }))
+    on('prompt.compose', () => ({ sections: [] }))
+    return held
+  }
+  const prompt = ($: Engine, text: string) => $.prompt.submit({ text, wait: false, origin: { kind: 'composer' } })
+
+  test('the prompt after a reply written without it says why Claude writes no stretches, once', async ($, on) => {
+    const held = session(on)
+    await prompt($, 'why does CI fail?')
+    // A prompt that got no reply, such as a command, shows nothing yet.
+    await prompt($, '/help')
+    expect(held.said).toEqual([])
+
+    held.messages = ASKED
+    await prompt($, 'and?')
+    expect(held.said.length).toBe(1)
+    expect(held.said[0]).toContain('has not asked this plugin for its writing guide')
+    expect(held.said[0]).toContain('managed settings')
+    expect(held.said[0]).toContain('/output-style cc-stretch:stretchtext')
+
+    await prompt($, 'ok')
+    expect(held.said.length).toBe(1)
+  })
+
+  test('nothing is said on a managed setup once the stretchtext output style is active or the reply already holds a stretch', async ($, on) => {
+    const held = session(on)
+    await prompt($, 'why does CI fail?')
+    held.messages = [
+      { role: 'user', text: 'why does CI fail?', toolUses: [] },
+      { role: 'assistant', text: 'The cache {{is stale|is stale on CI}}.', toolUses: [] },
+    ]
+    await prompt($, 'and?')
+    expect(held.said).toEqual([])
+  })
+
+  test('nothing is said on a managed setup when config.list reports cc-stretch:stretchtext, and prompt.compose does not duplicate it', async ($, on) => {
+    const held = session(on)
+    on('config.list', () => ({
+      value: [{ key: 'outputStyle', label: 'Output style', kind: 'choice', value: 'cc-stretch:stretchtext', provider: { plugin: 'engine', tier: 'core' }, isLocked: false }],
     }))
-    const sent: (readonly string[] | undefined)[] = []
-    on('prompt.submit', (_, e) => {
-      sent.push(e.context)
-      return { text: e.text, context: e.context }
+    await prompt($, 'why does CI fail?')
+    held.messages = ASKED
+    await prompt($, 'and?')
+    expect(held.said).toEqual([])
+
+    const composed = await $.prompt.compose({
+      ...COMPOSE,
+      surfaces: ['terminal'],
+      outputStyle: { name: 'cc-stretch:stretchtext', isKeepingCodingInstructions: true },
     })
-    return sent
-  }
-  const submit = ($: Engine) => $.prompt.submit({ text: 'ok', wait: false, origin: { kind: 'composer' } })
-  const ENGINE_SECTION = { id: 'intro', text: 'You are Claude Code.', scope: 'shared' } as const
-  const GUIDE_SECTION = { id: 'cc-stretch:guide', text: GUIDE, scope: 'session' }
-  /** Stands in the engine's own system prompt, one section, beneath the plugin's prompt.compose hook. */
-  const composing = (on: On) => on('prompt.compose', () => ({ sections: [ENGINE_SECTION] }))
-  /** The sections of the system prompt composed for a session drawn on `surfaces`. */
-  const compose = async ($: Engine, surfaces: RenderSurface[] = ['terminal']) =>
-    (await $.prompt.compose({ model: 'claude', promptModel: 'claude', surfaces, tools: [], outputStyle: null, traits: [] })).sections
-  const NO_CLICK_NOTE =
-    'Stretchtext: no click on a stretch of your last reply was recorded. The reader may have read only the short forms; where clicks do not reach the plugin (the classic renderer, apps other than the terminal and the Claude desktop app), every stretch was drawn open.'
-  const GUIDE_ANSWER = 'Stretchtext on: Claude gets the phrase guide in the system prompt. On a setup with managed settings, Claude Code skips that hook.'
-  const OFF_ANSWER = 'Stretchtext off: Claude gets no stretch rules, and every stretch is drawn open.'
-
-  test('on, the guide goes in the system prompt and a typed prompt carries no guide', async ($, on) => {
-    composing(on)
-    const sent = contexts(on, ['A plain reply.'])
-    expect(await compose($)).toEqual([ENGINE_SECTION, GUIDE_SECTION])
-    await submit($)
-    expect(sent).toEqual([undefined])
+    expect(composed.sections).toEqual([])
   })
 
-  test('on, a typed prompt after a reply with stretches carries the note alone', async ($, on) => {
-    const sent = contexts(on)
-    await submit($)
-    expect(sent).toEqual([[NO_CLICK_NOTE]])
+  test('with systemPromptGuide off, prompt.compose is left unregistered and no skipped-guide note is logged', { options: { systemPromptGuide: false } }, async ($, on) => {
+    const held = session(on)
+    await prompt($, 'why does CI fail?')
+    const composed = await $.prompt.compose({ ...COMPOSE, surfaces: ['terminal'] })
+    expect(composed.sections).toEqual([])
+    held.messages = ASKED
+    await prompt($, 'and?')
+    expect(held.said).toEqual([])
   })
 
-  test('with nothing drawn, the system prompt is left as composed', async ($, on) => {
-    composing(on)
-    expect(await compose($, [])).toEqual([ENGINE_SECTION])
-  })
-
-  test('on, a prompt the reader did not type carries nothing', async ($, on) => {
-    const sent = contexts(on)
-    await $.prompt.submit({ text: 'ok', wait: false, origin: { kind: 'plugin', name: 'other' } })
-    expect(sent).toEqual([undefined])
-  })
-
-  plainTest('the setting left unset starts the session off: no guide, every stretch drawn open', async ($, on) => {
-    composing(on)
-    const sent = contexts(on)
-    expect(await compose($)).toEqual([ENGINE_SECTION])
-    await submit($)
-    expect(sent).toEqual([undefined])
-    const ui = await mountReply($, FULLSCREEN)
-    expect(await shown(ui)).toContain(', set in `ci/cache.ts`')
-    expect(await ui.find({ type: 'Client' })).toBeUndefined()
-    await ui.unmount()
-  })
-
-  test('the setting on starts the session on: stretches are drawn closed', async $ => {
-    const ui = await mountReply($, FULLSCREEN)
-    expect(await textIn(ui)).toMatch(/^The build fails on a stale cache\.\n/)
-    await ui.unmount()
-  })
-
-  test('off, neither the guide nor the note on what the reader opened is sent', async ($, on) => {
-    composing(on)
-    const sent = contexts(on)
-    const ui = await mountReply($, FULLSCREEN)
-    await pressOn(ui, 'on a stale cache')
-    await ui.advance(2000)
-    await ui.unmount()
-    expect(await runStretch($, 'off')).toBe(OFF_ANSWER)
-    expect(await compose($)).toEqual([ENGINE_SECTION])
-    await submit($)
-    expect(sent).toEqual([undefined])
-  })
-
-  plainTest('with no argument the command switches, and on or off sets, each answered in one line', async $ => {
-    expect(await runStretch($)).toBe(GUIDE_ANSWER)
-    expect(await runStretch($)).toBe(OFF_ANSWER)
-    expect(await runStretch($, ' ON ')).toBe(GUIDE_ANSWER)
-    expect(await runStretch($, 'on')).toBe(GUIDE_ANSWER)
-    expect(await runStretch($, 'maybe')).toBe('Usage: /cc-stretch:stretch [on|off]; with no argument it switches. Stretchtext is on.')
-    expect(await runStretch($, 'off')).toBe(OFF_ANSWER)
-  })
-
-  plainTest('switched on, the guide goes in the system prompt although the setting starts it off', async ($, on) => {
-    composing(on)
-    await runStretch($, 'on')
-    expect(await compose($)).toEqual([ENGINE_SECTION, GUIDE_SECTION])
-  })
-
-  test('with systemPromptGuide off, no guide goes in the system prompt and the command says Claude gets no rules', { options: { systemPromptGuide: false } }, async ($, on) => {
-    composing(on)
-    expect(await compose($)).toEqual([ENGINE_SECTION])
-    expect(await runStretch($, 'on')).toBe('Stretchtext on: Claude gets no stretch rules, as the systemPromptGuide setting is off. A cc-stretch output style holds its own.')
-    expect(await compose($)).toEqual([ENGINE_SECTION])
-  })
-
-  test('off, every stretch is drawn open in fullscreen, on the main screen and in the desktop app, with no note why', async ($, on) => {
+  test('with filterWhileStreaming off, classic.MessageDisplay leaves streaming markup untouched', { options: { filterWhileStreaming: false } }, async ($, on) => {
     on('session.surfaces', () => ({ value: ['terminal'] }))
-    await runStretch($, 'off')
-    for (const [viewport, surface] of [[FULLSCREEN, 'terminal'], [MAIN_SCREEN, 'terminal'], [FULLSCREEN, 'desktop']] as const) {
-      const ui = await mountReply($, viewport, REPLY, surface)
-      expect(await shown(ui)).toContain(', set in `ci/cache.ts`')
-      expect(await shown(ui)).not.toContain(HREF)
-      expect(await shown(ui)).not.toContain('{{on a stale cache|')
-      expect(await ui.find({ type: 'Client' })).toBeUndefined()
-      expect(await hasNote(ui)).toBe(false)
-      await ui.unmount()
-    }
+    const delta = 'The build {{fails|fails on a stale cache}}.'
+    on('classic.MessageDisplay', () => ({ displayContent: delta }))
+    const shown = await $.classic.MessageDisplay({ turn_id: 't1', message_id: 'm-unfiltered', index: 0, delta, final: true })
+    expect(shown.displayContent).toBe(delta)
   })
 
-  test('a reply on screen is drawn open when stretchtext goes off, and closed again when it comes back on', async $ => {
-    const ui = await mountReply($, FULLSCREEN)
-    expect(await textIn(ui)).toMatch(/^The build fails on a stale cache\.\n/)
-    await runStretch($, 'off')
-    await ui.advance(100)
-    expect(await shown(ui)).toContain(', set in `ci/cache.ts`')
-    await runStretch($, 'on')
-    await ui.advance(100)
-    expect(await textIn(ui)).toMatch(/^The build fails on a stale cache\.\n/)
-    await ui.unmount()
-  })
-
-  describe('under an output style', () => {
-    /** Runs the session under the output style `id`. */
-    const underStyle = (on: On, id: string) => on('settings.read', () => ({ value: { outputStyle: id } }))
-    /** Starts the session, as Claude Code does at launch. */
-    const start = ($: Engine, on: On) => {
-      on('session.start', (_, e) => ({ cwd: e.cwd }))
-      return $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
-    }
-
-    plainTest('a cc-stretch style holds the rules: no guide in the system prompt, none with a typed prompt', async ($, on) => {
-      underStyle(on, 'cc-stretch:sections')
-      composing(on)
-      const sent = contexts(on, ['A plain reply.'])
-      await start($, on)
-      expect(await compose($)).toEqual([ENGINE_SECTION])
-      await submit($)
-      expect(sent).toEqual([undefined])
-    })
-
-    plainTest('a cc-stretch style turns stretchtext on, so the note on what the reader opened is sent', async ($, on) => {
-      underStyle(on, 'cc-stretch:sections')
-      const sent = contexts(on)
-      await submit($)
-      expect(sent).toEqual([[NO_CLICK_NOTE]])
-    })
-
-    test('another style, with the switch on, gets the phrase guide in the system prompt and nothing with a typed prompt', async ($, on) => {
-      underStyle(on, 'Explanatory')
-      composing(on)
-      const sent = contexts(on, ['A plain reply.'])
-      await start($, on)
-      expect(await compose($)).toEqual([ENGINE_SECTION, GUIDE_SECTION])
-      await submit($)
-      expect(sent).toEqual([undefined])
-    })
-
-    plainTest('another style, with the setting off, gets nothing', async ($, on) => {
-      underStyle(on, 'Explanatory')
-      composing(on)
-      await start($, on)
-      expect(await compose($)).toEqual([ENGINE_SECTION])
-    })
-
-    plainTest('the command names the style that holds the rules', async ($, on) => {
-      underStyle(on, 'cc-stretch:sections')
-      expect(await runStretch($, 'on')).toBe('Stretchtext on: the output style cc-stretch:sections holds the rules.')
-    })
-
-    plainTest('switched off under a cc-stretch style, nothing is sent and every stretch is drawn open', async ($, on) => {
-      underStyle(on, 'cc-stretch:sections')
-      const sent = contexts(on)
-      expect(await runStretch($, 'off')).toBe(OFF_ANSWER)
-      await submit($)
-      expect(sent).toEqual([undefined])
-      const ui = await mountReply($, FULLSCREEN)
-      expect(await shown(ui)).toContain(', set in `ci/cache.ts`')
-      expect(await ui.find({ type: 'Client' })).toBeUndefined()
-      await ui.unmount()
-    })
-
-    plainTest('a cc-stretch style draws stretches closed from the session\'s start, the setting off', async ($, on) => {
-      underStyle(on, 'cc-stretch:sections')
-      await start($, on)
-      const ui = await mountReply($, FULLSCREEN)
-      expect(await textIn(ui)).toMatch(/^The build fails on a stale cache\.\n/)
-      await ui.unmount()
-    })
-  })
-})
-
-describe('fold arrows', () => {
-  const SECTION = '{{Count first.|Count first, then push the branch.}}'
-  const pieces = async (ui: Mounted) => (await ui.findAll({ type: 'Text', in: FIRST })).filter(piece => piece.text !== undefined && piece.text !== '')
-
-  test('a stretch that is the whole paragraph draws ▸ before its short form closed and ▾ before its long form open, the marks on the words alone', async $ => {
-    expect(sectionOf(parse(`\n${SECTION}  `))?.short).toBe('Count first.')
-    const ui = await mountReply($, FULLSCREEN, SECTION)
-    expect(await textIn(ui)).toBe('▸ Count first.')
-    const closed = await pieces(ui)
-    expect(closed.find(piece => piece.text === '▸ ')?.props.underline).toBeUndefined()
-    expect(closed.find(piece => piece.text === 'Count first.')?.props).toMatchObject({ underline: true })
-    await pressOn(ui, 'Count first.')
-    await ui.advance(2000)
-    expect(await textIn(ui)).toBe('▾ Count first, then push the branch. «')
-    await ui.unmount()
-  })
-
-  test('a stretch inside a sentence, or beside other text, gets no arrow', async $ => {
-    const ui = await mountReply($, FULLSCREEN)
-    expect(await textIn(ui)).toMatch(/^The build fails on a stale cache\.\n/)
-    await ui.unmount()
-    const beside = await mountReply($, FULLSCREEN, `${SECTION} And more.`)
-    expect(await textIn(beside)).toBe('Count first. And more.')
-    await beside.unmount()
-  })
-
-  test('a press on the arrow opens the stretch, and a press on ▾ closes it', async $ => {
-    const ui = await mountReply($, FULLSCREEN, SECTION)
-    await pressOn(ui, '▸')
-    await ui.advance(2000)
-    expect(await textIn(ui)).toBe('▾ Count first, then push the branch. «')
-    await pressOn(ui, '▾')
-    await ui.advance(2000)
-    expect(await textIn(ui)).toBe('▸ Count first.')
-    await ui.unmount()
-  })
-
-  test('the rows a section wraps onto start under its words, not its arrow, and a press there opens it', async $ => {
-    const text = '{{Count the commits in the range first, with a pipe.|Count the commits in the range first, with a pipe, then rebase.}}'
-    const ui = await mountReply($, { columns: 24, rows: 40, isFullscreen: true }, text)
-    const rows = await rowsOf(ui)
-    expect(rows.length).toBeGreaterThan(1)
-    expect(rows[0]).toMatch(/^▸ Count/)
-    for (const row of rows.slice(1)) expect(row).toMatch(/^ {2}\S/)
-    expect(Math.max(...rows.map(widthOf))).toBeLessThanOrEqual(24)
-    expect(rows.join(' ').replace(/\s+/g, ' ')).toBe(`▸ ${'Count the commits in the range first, with a pipe.'}`)
-    await pressOn(ui, 'pipe.')
-    await ui.advance(2000)
-    const open = await rowsOf(ui)
-    expect(open[0]).toMatch(/^▾ Count/)
-    for (const row of open.slice(1)) expect(row).toMatch(/^ {2}\S/)
-    expect(Math.max(...open.map(widthOf))).toBeLessThanOrEqual(24)
-    expect(open.join(' ')).toContain('«')
-    await ui.unmount()
-  })
-
-  test('the note to Claude names a section by its short form, without the arrow', async ($, on) => {
-    on('session.messages', () => ({ value: [{ role: 'assistant', text: SECTION, toolUses: [] }] }))
-    let context: readonly string[] | undefined
-    on('prompt.submit', (_, e) => {
-      context = e.context
-      return { text: e.text, context: e.context }
-    })
-    const ui = await mountReply($, FULLSCREEN, SECTION)
-    await pressOn(ui, '▸')
-    await $.prompt.submit({ text: 'ok', wait: false, origin: { kind: 'composer' } })
-    expect(context?.at(-1)).toBe('Stretchtext: since your last reply the reader opened "Count first.".')
-    await ui.unmount()
-  })
-})
-
-describe('motion', () => {
-  const LONG = 'because the cache key hashes only'
-  /** Whether the first stretch of REPLY is drawn fully open: its long form, and its « after it. */
-  const isOpen = async (ui: Mounted) => {
-    const text = await textIn(ui)
-    return text.includes(LONG) && text.includes('«')
-  }
-  /** Runs the session under a cc-stretch output style. */
-  const underSectionStyle = async ($: Engine, on: On) => {
-    on('settings.read', () => ({ value: { outputStyle: 'cc-stretch:sections' } }))
-    on('session.start', (_, e) => ({ cwd: e.cwd }))
-    await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
-  }
-
-  test('grow takes 0.45 s and more for each word, up to 1.4 s; fast takes FAST_MS; instant takes none', async () => {
-    const long = parse('{{a|one two three four five six seven}}').flatMap(part => (typeof part === 'string' ? [] : (part.long ?? [])))
-    expect(durationOf('grow', long)).toBe(1000 * (0.45 + 7 / 70))
-    expect(durationOf('grow', parse('word '.repeat(200)))).toBe(1400)
-    expect(durationOf('fast', long)).toBe(200)
-    expect(FAST_MS).toBe(200)
-    expect(durationOf('instant', long)).toBe(0)
-  })
-
-  for (const [motion, partway, whole] of [['grow', 300, 2000], ['fast', 100, 250]] as const) {
-    test(`${motion} grows a stretch open over its time`, { options: { motion } }, async $ => {
-      const ui = await mountReply($, FULLSCREEN)
-      await pressOn(ui, 'on a stale cache')
-      await ui.advance(partway)
-      expect(await isOpen(ui)).toBe(false)
-      await ui.advance(whole)
-      expect(await isOpen(ui)).toBe(true)
-      await ui.unmount()
+  for (const surfaces of [['terminal'], []] satisfies RenderSurface[][]) {
+    test(`nothing is said once Claude Code has asked for it with ${surfaces.length === 0 ? 'nothing' : surfaces.join(' and ')} drawing`, async ($, on) => {
+      const held = session(on)
+      await prompt($, 'why does CI fail?')
+      await $.prompt.compose({ ...COMPOSE, surfaces })
+      held.messages = ASKED
+      await prompt($, 'and?')
+      expect(held.said).toEqual([])
     })
   }
 
-  test('instant draws a stretch open with its « on the next frame, and closed again on the next', { options: { motion: 'instant' } }, async $ => {
-    const ui = await mountReply($, FULLSCREEN)
-    await pressOn(ui, 'on a stale cache')
-    await ui.advance(16)
-    expect(await isOpen(ui)).toBe(true)
-    await pressOn(ui, '«')
-    await ui.advance(16)
-    expect(await textIn(ui)).toMatch(/^The build fails on a stale cache\.\n/)
-    await ui.unmount()
-  })
+  test('a reply from before the plugin loaded says nothing, a later one does', async ($, on) => {
+    const held = session(on)
+    held.messages = ASKED
+    // A command draws no reply and no ask, so the reply that stands is still the one from before.
+    await prompt($, '/help')
+    await prompt($, 'and?')
+    expect(held.said).toEqual([])
 
-  test('auto is instant under a cc-stretch output style', async ($, on) => {
-    await underSectionStyle($, on)
-    const ui = await mountReply($, FULLSCREEN)
-    await pressOn(ui, 'on a stale cache')
-    await ui.advance(16)
-    expect(await isOpen(ui)).toBe(true)
-    await ui.unmount()
-  })
-
-  test('auto grows under any other output style', async ($, on) => {
-    on('settings.read', () => ({ value: { outputStyle: 'Explanatory' } }))
-    on('session.start', (_, e) => ({ cwd: e.cwd }))
-    await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
-    const ui = await mountReply($, FULLSCREEN)
-    await pressOn(ui, 'on a stale cache')
-    await ui.advance(16)
-    expect(await isOpen(ui)).toBe(false)
-    await ui.advance(2000)
-    expect(await isOpen(ui)).toBe(true)
-    await ui.unmount()
+    held.messages = [...ASKED, { role: 'user', text: 'and?', toolUses: [] }, { role: 'assistant', text: 'Its key hashes one file.', toolUses: [] }]
+    await prompt($, 'ok')
+    expect(held.said.length).toBe(1)
   })
 })
 
@@ -2033,20 +2268,6 @@ describe('keyboard', () => {
     expect(await type($, 'a')).toBe('')
     await ui.advance(2000)
     expect(await textIn(ui)).toContain('The build fails on a stale cache.')
-    await ui.unmount()
-  })
-
-  test('over a section, the letter covers its arrow, and its words stay as written', async ($, on) => {
-    const text = '{{Count first.|Count first, then push the branch.}}'
-    engine(on, [text])
-    const ui = await mountReply($, FULLSCREEN, text)
-    await down(ui)
-    expect(await letters(ui)).toEqual(['a'])
-    expect(await textIn(ui)).toBe('a Count first.')
-    expect(await type($, 'a')).toBe('')
-    await ui.advance(2000)
-    await up(ui)
-    expect(await textIn(ui)).toBe('a Count first, then push the branch. «')
     await ui.unmount()
   })
 
@@ -2322,12 +2543,13 @@ describe('style', () => {
     await ui.unmount()
   })
 
-  test('an opened stretch keeps its tint under a style with dim and a highlight', { options: { marks: 'bold,dim', highlight: '#264f78' } }, async $ => {
+  test('an opened stretch keeps its tint under a style with dim and a highlight', { options: { marks: 'bold,dim', highlight: '#264f78' } }, async ($, on) => {
+    on('config.list', () => ({ value: [themeRow('dark')] }))
     const ui = await mountReply($, FULLSCREEN)
     await pressOn(ui, 'on a stale cache')
     await ui.advance(2000)
     const closer = (await ui.findAll({ type: 'Text', in: FIRST })).find(piece => piece.text === '«')?.props
-    expect(closer?.color).toMatch(/^#/)
+    expect(closer?.color).toBe(SOFT[0])
     expect(closer).not.toHaveProperty('backgroundColor')
     expect(closer).not.toHaveProperty('dimColor')
     expect(closer).toMatchObject({ bold: true })
@@ -2361,7 +2583,8 @@ describe('style', () => {
       await ui.unmount()
     })
 
-    test('an opened stretch takes the colour of its place, not of the order it was opened in', { options: { highlight: 'tinted' } }, async $ => {
+    test('an opened stretch takes the colour of its place, not of the order it was opened in', { options: { highlight: 'tinted' } }, async ($, on) => {
+      on('config.list', () => ({ value: [themeRow('dark')] }))
       const ui = await mountReply($, FULLSCREEN, 'A {{one|one more}} and {{two|two more}}.')
       await pressOn(ui, 'two')
       await ui.advance(2000)
@@ -2389,11 +2612,45 @@ describe('style', () => {
     })
 
     test('on the light theme each closed stretch is highlighted pale, its text dark', { options: { highlight: 'tinted' } }, async ($, on) => {
-      const theme = { key: 'theme', label: 'Theme', kind: 'choice', value: 'light', provider: { plugin: 'engine', tier: 'core' }, isLocked: false } as const
-      on('config.list', () => ({ value: [theme] }))
+      on('config.list', () => ({ value: [themeRow('light')] }))
       const ui = await mountReply($, FULLSCREEN, 'A {{one|one more}} and {{two|two more}}.')
       expect(await phraseProps(ui, 'one')).toMatchObject({ backgroundColor: '#e5dac7', color: '#1c1c1c' })
       expect(await backgroundOf(ui, 'two')).toBe('#e1bfff')
+      await ui.unmount()
+    })
+
+    test('under the auto theme each closed stretch keeps the dark palette\'s highlight, and an opened one\'s words take the theme\'s own colour of its place', { options: { highlight: 'tinted' } }, async ($, on) => {
+      on('config.list', () => ({ value: [themeRow('auto')] }))
+      const ui = await mountReply($, FULLSCREEN, 'A {{one|one more}} and {{two|two more}}.')
+      expect(await phraseProps(ui, 'one')).toMatchObject({ backgroundColor: DEEP[0], color: '#f2f2f2' })
+      await pressOn(ui, 'two')
+      await ui.advance(2000)
+      expect(await coloursOf(ui, 'more')).toEqual(['autoAccept'])
+      await ui.unmount()
+    })
+
+    test('palette light draws the light theme\'s colours under the auto theme, in any case', { options: { highlight: 'tinted', palette: ' Light ' } }, async ($, on) => {
+      on('config.list', () => ({ value: [themeRow('auto')] }))
+      const ui = await mountReply($, FULLSCREEN, 'A {{one|one more}} and {{two|two more}}.')
+      expect(await phraseProps(ui, 'one')).toMatchObject({ backgroundColor: '#e5dac7', color: '#1c1c1c' })
+      await pressOn(ui, 'two')
+      await ui.advance(2000)
+      const added = (await ui.findAll({ type: 'Text', in: FIRST })).filter(piece => piece.text.trim() === 'more')
+      expect(added.map(piece => piece.props.color)).toEqual(['#4a008c'])
+      await ui.unmount()
+    })
+
+    test('palette dark keeps the dark theme\'s colours under the light theme', { options: { highlight: 'tinted', palette: 'dark' } }, async ($, on) => {
+      on('config.list', () => ({ value: [themeRow('light')] }))
+      const ui = await mountReply($, FULLSCREEN, 'A {{one|one more}} and {{two|two more}}.')
+      expect(await backgroundOf(ui, 'one')).toBe(DEEP[0])
+      await ui.unmount()
+    })
+
+    test('a palette that names neither light nor dark follows the theme setting', { options: { highlight: 'tinted', palette: 'solarized' } }, async ($, on) => {
+      on('config.list', () => ({ value: [themeRow('light')] }))
+      const ui = await mountReply($, FULLSCREEN, 'A {{one|one more}} and {{two|two more}}.')
+      expect(await backgroundOf(ui, 'one')).toBe('#e5dac7')
       await ui.unmount()
     })
   })
@@ -2445,7 +2702,7 @@ describe('the style toolbar', () => {
       plugin: 'cc-stretch',
       surface: 'terminal',
       component: 'AbovePrompt',
-      props: { hasSurvey: false, isWorking: false, maxRows: 10, bodyColumns: 100, scroll: { offset: 0, bodyRows: 30 }, view: {} },
+      props: { hasSurvey: false, isCollapsed: false, isWorking: false, maxRows: 10, bodyColumns: 100, scroll: { offset: 0, bodyRows: 30 }, view: {} },
       viewport: FULLSCREEN,
     })
   const showToolbar = async ($: Engine) => ({ answer: await runStyle($), toolbar: await mountToolbar($) })
@@ -2702,5 +2959,329 @@ describe('the style toolbar', () => {
     expect(await phraseProps(ui)).not.toHaveProperty('bold')
     await ui.unmount()
     await toolbar.unmount()
+  })
+})
+
+describe('fold arrows', () => {
+  const SECTION = '{{Count first.|Count first, then push the branch.}}'
+  const pieces = async (ui: Mounted) => (await ui.findAll({ type: 'Text', in: FIRST })).filter(piece => piece.text !== undefined && piece.text !== '')
+
+  test('a stretch that is the whole paragraph draws ▸ closed and ▾ open, with marks on the words alone', async $ => {
+    expect(sectionOf(parse(`\n${SECTION}  `))?.short).toBe('Count first.')
+    const ui = await mountReply($, FULLSCREEN, SECTION)
+    expect(await textIn(ui)).toBe('▸ Count first.')
+    const closed = await pieces(ui)
+    expect(closed.find(piece => piece.text === '▸ ')?.props.underline).toBeUndefined()
+    expect(closed.find(piece => piece.text === 'Count first.')?.props).toMatchObject({ underline: true })
+    await pressOn(ui, '▸')
+    await ui.advance(2000)
+    expect(await textIn(ui)).toBe('▾ Count first, then push the branch. «')
+    await pressOn(ui, '▾')
+    await ui.advance(2000)
+    expect(await textIn(ui)).toBe('▸ Count first.')
+    await ui.unmount()
+  })
+
+  test('clicking or double-clicking the first letter of an open section selects text rather than collapsing it', async ($, on) => {
+    const copies = clipboard(on)
+    const ui = await mountReply($, FULLSCREEN, SECTION)
+    await pressOn(ui, '▸')
+    await ui.advance(2000)
+    expect(await textIn(ui)).toBe('▾ Count first, then push the branch. «')
+    // Cell 2 is 'C' right next to '▾ ' (cells 0–1): must NOT trigger close's 1-cell « padding.
+    for (let i = 0; i < 2; i += 1) {
+      await ui.pointer({ type: 'down', x: 2, y: 0, button: 'left', in: FIRST })
+      await ui.pointer({ type: 'up', x: 2, y: 0, button: 'left', in: FIRST })
+    }
+    await ui.advance(2000)
+    expect(await textIn(ui)).toBe('▾ Count first, then push the branch. «')
+    expect(copies).toEqual(['Count'])
+    await ui.unmount()
+  })
+
+  test('wrapped rows of a section stretch align under its words, and alt+down places its letter over ▸', async ($, on) => {
+    const text = '{{Count the commits in the range first, with a pipe.|Count the commits in the range first, with a pipe, then rebase.}}'
+    on('session.messages', () => ({ value: [{ role: 'assistant', text, toolUses: [] }] }))
+    const ui = await mountReply($, { columns: 24, rows: 40, isFullscreen: true }, text)
+    const rows = await rowsOf(ui)
+    expect(rows.length).toBeGreaterThan(1)
+    expect(rows[0]).toMatch(/^▸ Count/)
+    for (const row of rows.slice(1)) expect(row).toMatch(/^ {2}\S/)
+    expect(Math.max(...rows.map(widthOf))).toBeLessThanOrEqual(24)
+
+    await ui.press({ key: 'open-letters' })
+    const hinted = await pieces(ui)
+    expect(hinted.find(piece => piece.props.backgroundColor === 'error')?.text).toBe('a')
+    expect((await rowsOf(ui))[0]).toMatch(/^a Count/)
+    await ui.unmount()
+  })
+
+  test('a whole-paragraph stretch opening into a heading keeps its shared sentence at the exact same coordinates', async $ => {
+    const text = '{{The checks passed.|## The checks passed.\n\nAll details are available in the run log.}}'
+    const ui = await mountReply($, FULLSCREEN, text)
+    const locate = async () => {
+      const rows = await rowsOf(ui)
+      const y = rows.findIndex(row => row.includes('The checks passed.'))
+      const row = rows[y] ?? ''
+      return { x: widthOf(row.slice(0, row.indexOf('The checks passed.'))), y }
+    }
+    const before = await locate()
+    expect(before).toEqual({ x: 2, y: 0 })
+    await pressOn(ui, 'The checks passed.')
+    for (const stepMs of [120, 150, 200, 1500]) {
+      await ui.advance(stepMs)
+      expect(await locate()).toEqual(before)
+    }
+    expect(await textIn(ui)).toContain('All details are available in the run log. «')
+    await pressOn(ui, '▾')
+    await ui.advance(2000)
+    expect(await locate()).toEqual(before)
+    await ui.unmount()
+  })
+
+  test('a narrow fold gutter keeps both arrow and trailing space clickable while leaving cell 2 unclaimed', async () => {
+    for (const action of ['open', 'close'] as const) {
+      const key = 'section'
+      const body = action === 'open' ? link('open', key, 'abcdefghij seven') : 'abcdefghij seven'
+      const direct = layout(foldArrow(action, key) + body, 10)
+      expect(linkAt(direct, 0, 0)?.action).toBe(action)
+      expect(linkAt(direct, 1, 0)?.action).toBe(action)
+      expect(linkAt(direct, 2, 0)).toBeUndefined()
+
+      const framed = layout(body, 10, { isOpen: action === 'close', link: { action, key } })
+      expect(linkAt(framed, 0, 0)?.action).toBe(action)
+      expect(linkAt(framed, 1, 0)?.action).toBe(action)
+      if (action === 'close') expect(linkAt(framed, 2, 0)).toBeUndefined()
+    }
+  })
+
+  test('withCloser separates the closer after GFM table variants and skips interrupted or non-table endings', async () => {
+    for (const table of [
+      'Metric | Value\n--- | ---\nReproductions | 2',
+      '> | a | b |\n> | --- | --- |\n> | 1 | 2 |',
+      'a | b\n- | -\n1 | 2',
+      'a | b\n--- | ---',
+      'a |\n--- |\n1 |',
+      'a | b\n--- | ---\nc\\\\|d',
+      'a | b\n--- | ---\n1 | 2\nplain',
+    ]) {
+      expect(withCloser(table, '«', '\n\n')).toBe(`${table}\n\n«`)
+    }
+    for (const nonTable of [
+      'Run `a | b`.',
+      'a | b\n--- | ---\n# x | y',
+      'a | b\n--- | ---\n- x | y',
+      'a | b\n--- | ---\n> quote | bar',
+      '```\na | b\n--- | ---\nx | y',
+      '--- | ---\n1 | 2',
+    ]) {
+      expect(withCloser(nonTable, '«', '\n\n')).toBe(`${nonTable} «`)
+    }
+  })
+
+  test('drag-copying a framed fenced code block or table omits the synthetic two-space fold gutter', async ($, on) => {
+    const copies = clipboard(on)
+    const code = '{{Snippet.|```py\ndef f():\n  return 1\n```}}'
+    const uiCode = await mountReply($, FULLSCREEN, code)
+    await pressOn(uiCode, 'Snippet.')
+    await uiCode.advance(2000)
+    const codeRows = await rowsOf(uiCode)
+    expect(codeRows[0]).toBe('▾   def f():')
+    expect(codeRows[1]).toBe('      return 1')
+    await drag(uiCode, { x: 2, y: 0 }, { x: 20, y: 1 })
+    expect(copies.at(-1)).toBe('  def f():\n    return 1')
+    await uiCode.unmount()
+
+    const tbl = '{{Table.|| A | B |\n| - | - |\n| 1 | 2 |}}'
+    const uiTbl = await mountReply($, FULLSCREEN, tbl)
+    await pressOn(uiTbl, 'Table.')
+    await uiTbl.advance(2000)
+    const tblRows = await rowsOf(uiTbl)
+    expect(tblRows[0]).toMatch(/^▾ ┌/)
+    expect(tblRows[1]).toMatch(/^  │ A/)
+    await drag(uiTbl, { x: 2, y: 0 }, { x: 20, y: 4 })
+    const copiedTbl = copies.at(-1) ?? ''
+    const copiedLines = copiedTbl.split('\n')
+    expect(copiedLines.length).toBe(5)
+    for (const line of copiedLines) expect(line).toMatch(/^[┌│├└]/)
+    await uiTbl.unmount()
+  })
+
+  test('framed multi-line lists and blockquotes stay gutter-aligned across lines and skip leading blank lines', async () => {
+    const gutter = { isOpen: true, link: { action: 'close' as const, key: 's' } }
+    const textOf = (row: ReturnType<typeof layout>[number]) => row.map(run => run.text).join('')
+
+    const listRows = layout('- item 1\n- item 2\n\nAfter', 40, gutter)
+    expect(textOf(listRows[0]!)).toMatch(/^▾ .*item 1/)
+    expect(textOf(listRows[1]!)).toMatch(/^  .*item 2/)
+    expect(gutterOf(listRows[1]!)).toBe(2)
+    expect(textOf(listRows.at(-1)!)).toBe('After')
+    expect(gutterOf(listRows.at(-1)!)).toBe(0)
+
+    const quoteRows = layout('> line 1\n> line 2\n\nAfter', 40, gutter)
+    expect(textOf(quoteRows[0]!)).toMatch(/^▾ .*line 1/)
+    expect(textOf(quoteRows[1]!)).toMatch(/^  .*line 2/)
+    expect(gutterOf(quoteRows[1]!)).toBe(2)
+    expect(textOf(quoteRows.at(-1)!)).toBe('After')
+    expect(gutterOf(quoteRows.at(-1)!)).toBe(0)
+
+    const leadBlank = layout('\n## Title\n\nBody', 40, gutter)
+    expect(textOf(leadBlank[0]!)).toBe('')
+    expect(textOf(leadBlank[1]!)).toBe('▾ Title')
+    expect(linkAt(leadBlank, 0, 1)?.action).toBe('close')
+    expect(linkAt(leadBlank, 1, 1)?.action).toBe('close')
+    expect(textOf(leadBlank.at(-1)!)).toBe('Body')
+  })
+})
+
+describe('motion setting', () => {
+  test('motionOf and durationOf map grow, fast and instant cleanly', async () => {
+    const long = parse('one two three four five six seven eight nine ten')
+    expect([motionOf(undefined), motionOf('FAST'), motionOf('instant'), motionOf('other')]).toEqual(['grow', 'fast', 'instant', 'grow'])
+    expect(durationOf(long, 'instant')).toBe(0)
+    expect(durationOf(long, 'fast')).toBe(FAST_MS)
+    expect(durationOf(long, 'grow')).toBeGreaterThan(FAST_MS)
+  })
+
+  test('instant motion opens and closes a stretch immediately without advancing the frame clock', { options: { motion: 'instant' } }, async $ => {
+    const ui = await mountReply($, FULLSCREEN, 'The cache {{is stale|is stale on every CI build}}.')
+    await pressOn(ui, 'is stale')
+    expect(await textIn(ui)).toBe('The cache is stale on every CI build «.')
+    await pressOn(ui, '«')
+    expect(await textIn(ui)).toBe('The cache is stale.')
+    await ui.unmount()
+  })
+
+  test('fast motion finishes opening within 250 ms', { options: { motion: 'fast' } }, async $ => {
+    const long = Array.from({ length: 80 }, (_, i) => `word${i}`).join(' ')
+    const ui = await mountReply($, FULLSCREEN, `Start {{short|short ${long}}}.`)
+    await pressOn(ui, 'short')
+    await ui.advance(250)
+    expect(await textIn(ui)).toContain('word79 «.')
+    await ui.unmount()
+  })
+})
+
+describe('the stretchtext switch', () => {
+  const runStretch = ($: Engine, args = '') =>
+    $.command.run({ command: 'cc-stretch:stretch', args, origin: { kind: 'composer' }, presentation: { isFullscreen: true, columns: 100 } })
+
+  test('/cc-stretch:stretch toggles guide injection, open drawing, streaming filter, and reading notes', async ($, on) => {
+    on('session.surfaces', () => ({ value: ['terminal'] }))
+    on('prompt.compose', () => ({ sections: [] }))
+    on('prompt.submit', (_, e) => ({ text: e.text, context: e.context }))
+    on('session.messages', () => ({ value: [{ role: 'assistant', text: 'The cache {{is stale|is stale on CI}}.', toolUses: [] }] }))
+    on('classic.MessageDisplay', (_, e) => ({ displayContent: e.delta }))
+
+    const off = await runStretch($, 'off')
+    expect(off.text).toContain('Stretchtext off')
+    expect(off.text).toContain('already sent the guide')
+    expect(off.text).toContain('system-prompt snapshot')
+    expect(off.text).not.toContain('Claude gets no stretch rules')
+    expect((await $.prompt.compose({ ...COMPOSE, surfaces: ['terminal'] })).sections).toEqual([])
+    const streamedOff = await $.classic.MessageDisplay({ turn_id: 't1', message_id: 'm-off', index: 0, delta: 'A {{b|c}}', final: true })
+    expect(streamedOff.displayContent).toBe('A {{b|c}}')
+    const submittedOff = await $.prompt.submit({ text: 'next', wait: false, origin: { kind: 'composer' } })
+    expect(submittedOff.context).toBeUndefined()
+
+    const uiOff = await mountReply($, FULLSCREEN, 'The cache {{is stale|is stale on CI}}.')
+    expect((await uiOff.find({ type: 'Markdown' }))?.props.text).toBe('The cache is stale on CI.')
+    await uiOff.unmount()
+
+    const bad = await runStretch($, 'maybe')
+    expect(bad.text).toContain('Usage: /cc-stretch:stretch [on|off]')
+    expect(bad.text).toContain('off')
+
+    const onAgain = await runStretch($)
+    expect(onAgain.text).toContain('Stretchtext on')
+    expect((await $.prompt.compose({ ...COMPOSE, surfaces: ['terminal'] })).sections.map(s => s.id)).toEqual(['cc-stretch:guide'])
+  })
+
+  test('with startOn false, a session starts open and quiet unless cc-stretch:stretchtext is active', { options: { startOn: false } }, async ($, on) => {
+    let style = ''
+    on('config.list', () => ({
+      value: style === '' ? [] : [{ key: 'outputStyle', label: 'Output style', kind: 'choice', value: style, provider: { plugin: 'engine', tier: 'core' }, isLocked: false }],
+    }))
+    on('prompt.compose', () => ({ sections: [] }))
+    expect((await $.prompt.compose({ ...COMPOSE, surfaces: ['terminal'] })).sections).toEqual([])
+    const mainOff = await mountReply($, { columns: 100, rows: 40, isFullscreen: false }, 'A {{b|c}}.')
+    expect((await mainOff.findAll({ type: 'Text' })).some(t => t.text?.includes('main screen'))).toBe(false)
+    await mainOff.unmount()
+
+    style = 'cc-stretch:stretchtext'
+    const uiStyle = await mountReply($, FULLSCREEN, 'A {{b|c}}.')
+    expect(await textIn(uiStyle)).toBe('A b.')
+    await uiStyle.unmount()
+
+    const offWithStyle = await runStretch($, 'off')
+    expect(offWithStyle.text).toContain('cc-stretch:stretchtext is still selected')
+    expect(offWithStyle.text).toContain('/output-style default')
+  })
+})
+
+describe('the fork defaults', () => {
+  const FORK_STYLE = 'cc-stretch:bottom-line-stretch'
+  /** Answers `config.list` with `style` as the active output style. */
+  const underStyle = (on: On, style: string) =>
+    on('config.list', () => ({ value: [{ key: 'outputStyle', label: 'Output style', kind: 'choice', value: style, provider: { plugin: 'engine', tier: 'core' }, isLocked: false }] }))
+  const runStretch = ($: Engine, args = '') =>
+    $.command.run({ command: 'cc-stretch:stretch', args, origin: { kind: 'composer' }, presentation: { isFullscreen: true, columns: 100 } })
+  const LONG = 'because the cache key hashes only'
+  const isOpen = async (ui: Mounted) => {
+    const text = await textIn(ui)
+    return text.includes(LONG) && text.includes('«')
+  }
+
+  plainTest('the startOn setting left unset starts the session off: no guide, every stretch drawn open', async ($, on) => {
+    on('prompt.compose', () => ({ sections: [] }))
+    expect((await $.prompt.compose({ ...COMPOSE, surfaces: ['terminal'] })).sections).toEqual([])
+    const ui = await mountReply($, FULLSCREEN)
+    expect(await ui.find({ type: 'Client' })).toBeUndefined()
+    await ui.unmount()
+  })
+
+  plainTest('any cc-stretch output style turns stretchtext on and holds the rules, so no guide goes in the system prompt', async ($, on) => {
+    underStyle(on, FORK_STYLE)
+    on('prompt.compose', () => ({ sections: [] }))
+    on('prompt.submit', (_, e) => ({ text: e.text, context: e.context }))
+    on('session.messages', () => ({ value: [{ role: 'assistant', text: 'The cache {{is stale|is stale on CI}}.', toolUses: [] }] }))
+    expect((await $.prompt.compose({ ...COMPOSE, surfaces: ['terminal'] })).sections).toEqual([])
+    const ui = await mountReply($, FULLSCREEN, 'A {{b|c}}.')
+    expect(await textIn(ui)).toBe('A b.')
+    await ui.unmount()
+    const submitted = await $.prompt.submit({ text: 'next', wait: false, origin: { kind: 'composer' } })
+    expect(submitted.context?.at(-1)).toContain('Stretchtext:')
+    expect((await runStretch($, 'on')).text).toBe(`Stretchtext on: the output style ${FORK_STYLE} holds the rules.`)
+  })
+
+  test('motion auto is instant under a cc-stretch output style', async ($, on) => {
+    underStyle(on, FORK_STYLE)
+    const ui = await mountReply($, FULLSCREEN)
+    await pressOn(ui, 'on a stale cache')
+    await ui.advance(16)
+    expect(await isOpen(ui)).toBe(true)
+    await ui.unmount()
+  })
+
+  for (const style of ['Explanatory', '']) {
+    test(`motion auto grows under ${style === '' ? 'no output style' : 'another output style'}`, async ($, on) => {
+      if (style !== '') underStyle(on, style)
+      const ui = await mountReply($, FULLSCREEN)
+      await pressOn(ui, 'on a stale cache')
+      await ui.advance(16)
+      expect(await isOpen(ui)).toBe(false)
+      await ui.advance(2000)
+      expect(await isOpen(ui)).toBe(true)
+      await ui.unmount()
+    })
+  }
+
+  test('motion grow, set, grows under a cc-stretch output style too', { options: { motion: 'grow' } }, async ($, on) => {
+    underStyle(on, FORK_STYLE)
+    const ui = await mountReply($, FULLSCREEN)
+    await pressOn(ui, 'on a stale cache')
+    await ui.advance(16)
+    expect(await isOpen(ui)).toBe(false)
+    await ui.unmount()
   })
 })

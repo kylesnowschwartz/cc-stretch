@@ -2,9 +2,9 @@ import type { ClientModule, ClientPointerEvent, ClientSurface, TextProps } from 
 
 import { durationOf, grow } from './grow'
 import type { Motion } from './grow'
-import { continuationOf, foldArrow, foldGlyph, hrefAt, isMarkup, isWebLink, layout, link, linkAt, namesOf, openedOf, sectionOf, startsBlock, targetsIn, tint, widthOf, withLeadIns } from './layout'
-import type { Action, OpenedStretch, Row, Run } from './layout'
-import { closeAfter, isLinkable, KEY_SEPARATOR, parse } from './parse'
+import { continuationOf, gutterOf, hrefAt, isMarkup, isWebLink, layout, link, linkAt, namesOf, openedOf, sectionOf, targetsIn, tint, widthOf, withCloser, withLeadIns, withoutStretch } from './layout'
+import type { Action, FoldGutter, OpenedStretch, Row, Run } from './layout'
+import { isLinkable, parse } from './parse'
 import { DEFAULT_LOOK, drawsHighlight, lookProps } from './look'
 import type { Hex } from './contrast'
 import type { DrawnLook } from './look'
@@ -17,10 +17,9 @@ import type { Segment, Stretch } from './parse'
 
 /**
  * The colours of an open stretch: of the words it added (faded unless it is the newest) and of its
- * closer, which never fades, as a faded closer reads as disabled. `isDim` draws the words dim in
- * their colour, for a colour that cannot be faded.
+ * closer, which never fades, as a faded closer reads as disabled.
  */
-export type Tint = { words: string; closer: string; isDim?: true }
+export type Tint = { words: string; closer: string }
 
 /** A stretch the reader asked to open or close from the keyboard, numbered so each ask acts once. */
 type Ask = { key: string; action: Action; n: number }
@@ -30,8 +29,8 @@ type Letters = { action: Action; keys: Record<string, string> }
 
 /**
  * The paragraph, the stretches the reader already has open in it, the tint of each, the last ask, its
- * letters, how pressable phrases look, under the tinted highlight each stretch's own highlight, by
- * key, in place of the look's, and how a stretch opens and closes.
+ * letters, how pressable phrases look, and under the tinted highlight each stretch's own highlight, by
+ * key, in place of the look's.
  */
 export type ReplyProps = {
   text: string
@@ -64,6 +63,8 @@ type DrawnRun = Run & { isLetter?: true; isAfterLetter?: true; isSelected?: true
 
 type Growth = { key: string; isOpening: boolean; progress: number; duration: number }
 type Cell = { x: number; y: number }
+const isSameCell = (a: Cell, b: Cell) => a.x === b.x && a.y === b.y
+const isBeforeCell = (a: Cell, b: Cell) => a.y < b.y || (a.y === b.y && a.x < b.x)
 /**
  * Text the reader dragged across: from the cell the press went down on to the one under the pointer.
  * A word picked by a double-click covers both its ends, even when they are the same cell. `link` is
@@ -71,7 +72,16 @@ type Cell = { x: number; y: number }
  * cell first. `follow` is the web link a ctrl- or alt-press went down on, which its release opens on
  * the same terms.
  */
-type Selection = { anchor: Cell; head: Cell; isDragging: boolean; isWord?: true; link?: Run['link']; follow?: string; hasMoved?: true }
+type Selection = {
+  anchor: Cell
+  head: Cell
+  isDragging: boolean
+  isWord?: true
+  wordOrigin?: { anchor: Cell; head: Cell }
+  link?: Run['link']
+  follow?: string
+  hasMoved?: true
+}
 /**
  * One cell a double-click looks through for a word: what it shows, and where. `startsApart` marks
  * the first cell of a row that no word runs onto from the row before.
@@ -137,7 +147,14 @@ const Reply: ClientModule<ReplyProps, State> = (props, surface) => {
   const segments = parse(props.text)
   // Read through Maps, which hold own keys only: a stretch keyed `constructor` must not find Object's.
   const tints = new Map(Object.entries(props.tints))
-  const laid = layout(compose(segments, state, tints), surface.columns > 0 ? surface.columns : 80)
+  const section = sectionOf(segments)
+  const isSectionOpen = section !== undefined && state.open.includes(section.key)
+  const gutter: FoldGutter | undefined = section === undefined
+    ? undefined
+    : state.growth?.key === section.key
+      ? { isOpen: state.growth.isOpening }
+      : { isOpen: isSectionOpen, link: { action: isSectionOpen ? 'close' : 'open', key: section.key } }
+  const laid = layout(compose(segments, state, tints), surface.columns > 0 ? surface.columns : 80, gutter)
   const lettering = lettered(laid, letters)
   drawn.set(surface, { laid, rows: lettering, segments })
   const rows = state.selection === null ? lettering : selected(lettering, laid, state.selection)
@@ -168,33 +185,27 @@ export default Reply
 
 /**
  * The paragraph as the reader sees it now: closed stretches as pressable short forms, open ones in
- * full then a «, the words each added in its tint. A paragraph that is one stretch, a section, has a
- * fold arrow before it: ▸ closed, ▾ open, pressable as the stretch is, and plain while it grows.
+ * full then a «, the words each added in its tint. A whole-paragraph stretch's fold gutter is
+ * added by `layout` so block markdown on row 0 stays aligned with its short form.
  */
 function compose(segments: Segment[], state: State, tints: ReadonlyMap<string, Tint>): string {
-  const section = sectionOf(segments)
-  // A long form that starts with a block, such as a rule or a list, starts on the line after its arrow.
-  const withArrow = (stretch: Stretch, drawn: string): string => {
-    const arrow = state.growth?.key === stretch.key ? `${foldGlyph(state.growth.isOpening)} ` : foldArrow(state.open.includes(stretch.key) ? 'close' : 'open', stretch.key)
-    return `${arrow}${startsBlock(drawn.split('\n', 1)[0] ?? '') ? '\n' : ''}${drawn}`
-  }
   // The lead-in words of a link with no words of its own open it too, also while another stretch
   // grows: `layout` never lets half a code span or link drawn by that growth run over their marks.
   const write = (parts: Segment[], isParagraphEnd = false): string =>
     withLeadIns(parts, stretch => !state.open.includes(stretch.key), isParagraphEnd)
-      .map(part => (typeof part === 'string' ? part : part === section ? withArrow(part, draw(part)) : draw(part)))
+      .map(part => (typeof part === 'string' ? part : draw(part)))
       .join('')
   const draw = (stretch: Stretch): string => {
     if (stretch.long === undefined || !stretch.isClosed) return stretch.short
     // A short form over several lines is drawn open, or as written when its long form is empty.
     if (!isLinkable(stretch)) return stretch.long.length === 0 ? stretch.short : write(stretch.long)
     const colours = tints.get(stretch.key)
-    const paint = (word: string) => (colours === undefined || isMarkup(word) ? word : tint(colours.words, word, colours.isDim))
+    const paint = (word: string) => (colours === undefined || isMarkup(word) ? word : tint(colours.words, word))
     if (state.growth?.key === stretch.key) return grow(stretch.short, stretch.long, easeInOut(state.growth.progress), draw, paint)
     if (!state.open.includes(stretch.key)) return link('open', stretch.key, stretch.short)
     const closer = link('close', stretch.key, '«')
     const long = grow(stretch.short, stretch.long, 1, draw, paint)
-    return closeAfter(long, colours === undefined ? closer : tint(colours.closer, closer), '\n')
+    return withCloser(long, colours === undefined ? closer : tint(colours.closer, closer), '\n')
   }
 
   return write(segments, true)
@@ -232,7 +243,8 @@ function lettered(rows: Row[], letters: Letters | null): DrawnRun[][] {
  * a Client holds the pointer from a press until its release and the transcript selects nothing
  * meanwhile, so a drag from anywhere, a link included, selects here: the cells it crosses are
  * highlighted, and on release their text goes to the clipboard. A double-click selects here too,
- * taking the URL or word under it at once, except on a short form or a «, which the first click acted on.
+ * taking the URL or word under it, extending word by word on a drag, and copying on release, except on
+ * a short form or a «, which the first click acted on.
  * A ctrl- or alt-click on a web link posts it for the hooks module to open as the button comes up,
  * and a ctrl- or alt-drag from one selects; away from a web link either acts as a plain one.
  */
@@ -265,10 +277,8 @@ function pointer(surface: ClientSurface<State>, event: ClientPointerEvent) {
     presses.set(surface, { ...cell, at, ...(leadInKey !== undefined && { key: leadInKey }) })
     if (word !== undefined) {
       pendingOpens.delete(surface)
-      const picked: Selection = { ...word, isDragging: false, isWord: true }
+      const picked: Selection = { ...word, wordOrigin: word, isDragging: true, isWord: true }
       surface.setState({ ...latest, selection: picked })
-      const text = textIn(shown.laid, picked)
-      if (text !== '') surface.post({ copy: text } satisfies CopyPost)
       return
     }
     if (leadInKey !== undefined) pendingOpens.set(surface, { key: leadInKey, framesLeft: DOUBLE_CLICK_FRAMES, isReleased: false })
@@ -284,7 +294,16 @@ function pointer(surface: ClientSurface<State>, event: ClientPointerEvent) {
   if (selection?.isDragging !== true) return
   if (event.type === 'move') {
     const head = clamped(shown.rows, event)
-    if (head.x === selection.head.x && head.y === selection.head.y) return
+    if (selection.wordOrigin !== undefined) {
+      const under = wordAt(shown.laid, head) ?? { anchor: head, head }
+      const nextAnchor = isBeforeCell(under.anchor, selection.wordOrigin.anchor) ? under.anchor : selection.wordOrigin.anchor
+      const nextHead = isBeforeCell(selection.wordOrigin.head, under.head) ? under.head : selection.wordOrigin.head
+      const moved = selection.hasMoved === true || !isSameCell(nextAnchor, selection.wordOrigin.anchor) || !isSameCell(nextHead, selection.wordOrigin.head)
+      if (isSameCell(nextAnchor, selection.anchor) && isSameCell(nextHead, selection.head) && (selection.hasMoved === true) === moved) return
+      surface.setState({ ...state, selection: { ...selection, anchor: nextAnchor, head: nextHead, ...(moved && { hasMoved: true }) } })
+      return
+    }
+    if (isSameCell(head, selection.head)) return
     surface.setState({ ...state, selection: { ...selection, head, hasMoved: true } })
     return
   }
@@ -305,7 +324,9 @@ function pointer(surface: ClientSurface<State>, event: ClientPointerEvent) {
     return
   }
   const text = textIn(shown.laid, selection)
-  if (text !== '' || selection.anchor.x !== selection.head.x || selection.anchor.y !== selection.head.y) presses.delete(surface)
+  if ((selection.isWord !== true || selection.hasMoved === true) && (text !== '' || !isSameCell(selection.anchor, selection.head))) {
+    presses.delete(surface)
+  }
   // A click (a press that moved nowhere) takes a selection down, and so does a release off the
   // paragraph, which as of Claude Code 2.1.302 no leave follows.
   const isOff = event.x < 0 || event.y < 0 || event.x >= surface.columns || event.y >= shown.rows.length
@@ -322,9 +343,8 @@ function clamped(rows: Row[], { x, y }: Cell): Cell {
 
 /** The selection's first and last cells in reading order, both selected; none when it covers no cell. */
 function span({ anchor, head, isWord }: Selection): { from: Cell; to: Cell } | undefined {
-  if (anchor.x === head.x && anchor.y === head.y && isWord !== true) return undefined
-  const isForward = anchor.y < head.y || (anchor.y === head.y && anchor.x < head.x)
-  return isForward ? { from: anchor, to: head } : { from: head, to: anchor }
+  if (isSameCell(anchor, head) && isWord !== true) return undefined
+  return isBeforeCell(anchor, head) ? { from: anchor, to: head } : { from: head, to: anchor }
 }
 
 /**
@@ -419,7 +439,7 @@ function wordAround(cells: WordCell[], hit: number): [number, number] | undefine
  */
 function columnsOf(y: number, row: Row, { from, to }: { from: Cell; to: Cell }): [number, number] | undefined {
   if (y < from.y || y > to.y) return undefined
-  const lead = continuationOf(row)?.lead ?? 0
+  const lead = Math.max(continuationOf(row)?.lead ?? 0, gutterOf(row))
   return [Math.max(y === from.y ? from.x : 0, lead), y === to.y ? to.x : Number.POSITIVE_INFINITY]
 }
 
@@ -491,19 +511,18 @@ function openOrClose(surface: ClientSurface<State>, action: Action, key: string,
 
   // A stretch still shrinking when another press lands is closed at once, so what can be pressed is
   // judged without it: a press inside it, or a letter put up before it closed, does nothing.
-  const open = state.growth !== null && !state.growth.isOpening ? closed(state.open, state.growth.key) : state.open
+  const open = state.growth !== null && !state.growth.isOpening ? withoutStretch(state.open, state.growth.key) : state.open
   const stretch = targetsIn(shown.segments, open, action).find(one => one.key === key)
   if (stretch?.long === undefined) return false
-  const duration = durationOf(motions.get(surface) ?? 'grow', stretch.long)
+  const duration = durationOf(stretch.long, motions.get(surface) ?? 'grow')
   const acted = asked ?? state.asked
   if (action === 'open') {
     const next = [...open.filter(k => k !== stretch.key), stretch.key]
-    // With no time to grow over, the stretch is drawn open at once.
     const growth = duration === 0 ? null : { key: stretch.key, isOpening: true, progress: 0, duration }
     surface.setState({ open: next, growth, asked: acted, selection: null })
     surface.post({ open: next, opened: { ...openedOf(stretch, namesOf(shown.segments)), key: stretch.key } } satisfies ReplyPost)
   } else if (duration === 0) {
-    const next = closed(open, stretch.key)
+    const next = withoutStretch(open, stretch.key)
     surface.setState({ open: next, growth: null, asked: acted, selection: null })
     surface.post({ open: next } satisfies ReplyPost)
   } else {
@@ -540,7 +559,7 @@ function tick(surface: ClientSurface<State>) {
     return
   }
   // A shrunk stretch, and every stretch inside it, leaves the open list as its growth ends.
-  const open = growth.isOpening ? state.open : closed(state.open, growth.key)
+  const open = growth.isOpening ? state.open : withoutStretch(state.open, growth.key)
   surface.setState({ ...state, open, growth: null })
   if (!growth.isOpening) surface.post({ open } satisfies ReplyPost)
 }
@@ -548,10 +567,6 @@ function tick(surface: ClientSurface<State>) {
 /** Whether `rows` draw a link that does `action` to stretch `key`. */
 function hasLink(rows: Row[], action: Action, key: string): boolean {
   return rows.some(row => row.some(run => run.link?.action === action && run.link.key === key))
-}
-
-function closed(open: string[], key: string): string[] {
-  return open.filter(k => k !== key && !k.startsWith(`${key}${KEY_SEPARATOR}`))
 }
 
 function styleOf(run: DrawnRun, look: DrawnLook): TextProps {

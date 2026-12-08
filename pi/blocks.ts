@@ -1,8 +1,8 @@
 // A reply cut into the blocks pi draws: runs of plain markdown, and paragraphs that hold a stretch.
 // A paragraph holding a stretch opens and closes as one block, so a click needs no position inside
-// wrapped text. Under the bottom-line-stretch style each section is one such paragraph.
+// wrapped text.
 
-import { closeAfter, isOpenable, isRule, openingFence, paragraphsOf, parse, type Segment } from '../hooks/parse.ts'
+import { closeAfter, closesFence, isOpenable, isRule, openingFence, paragraphsOf, parse, type Segment } from '../hooks/parse.ts'
 
 export type Block = {
   segments: Segment[]
@@ -45,7 +45,7 @@ function blockOf(text: string): Block {
   return { segments, names }
 }
 
-/** Whether `block` is one stretch and nothing else: a section under the bottom-line-stretch style. */
+/** Whether `block` is one stretch and nothing else: a whole-paragraph section stretch. */
 function isSection(block: Block): boolean {
   return block.names.length === 1 && block.segments.every(part => typeof part !== 'string' || part.trim() === '')
 }
@@ -77,7 +77,12 @@ export function drawBlock(block: Block, isOpen: boolean): string {
     .map(part => {
       if (typeof part === 'string') return part
       if (!isOpenable(part)) return part.short
-      const text = isOpen ? closeAfter(written(part.long ?? []), CLOSER, GAP) : `${part.short} ${OPENER}`
+      const longText = written(part.long ?? [])
+      const text = isOpen
+        ? endsInTable(longText)
+          ? `${longText.trimEnd()}${GAP}${CLOSER}`
+          : closeAfter(longText, CLOSER, GAP)
+        : `${part.short} ${OPENER}`
 
       return header === undefined ? markBefore(text, isOpen ? CLOSER : OPENER) : text
     })
@@ -91,17 +96,107 @@ const GAP = '\n\n'
 
 /** A heading, a list item, a quote or a table row: a line that reads as text with a mark before it. */
 const BLOCK_START = /^ {0,3}(?:#{1,6}(?:\s|$)|[-*+]\s|\d{1,9}[.)]\s|>|\|)/
+const UNESCAPED_PIPE = /(?:^|[^\\])(?:\\\\)*\|/
+const TABLE_DELIM = /^\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?\s*$/
+const TABLE_BREAKER = /^ {0,3}(?:#{1,6}(?:\s|$)|[-*+]\s|\d{1,9}[.)]\s)/
+
+function stripQuotes(line: string): { depth: number; body: string } {
+  let rest = line
+  let depth = 0
+  for (;;) {
+    const match = /^ {0,3}> ?(.*)$/.exec(rest)
+    if (match === null) return { depth, body: rest }
+    depth += 1
+    rest = match[1] ?? ''
+  }
+}
+
+function tableColumns(row: string): number {
+  let s = row.trim()
+  if (s.startsWith('|')) s = s.slice(1)
+  if (/(?:^|[^\\])(?:\\\\)*\|$/.test(s)) s = s.slice(0, -1)
+  let cols = 1
+  for (let i = 0; i < s.length; i += 1) {
+    if (s[i] === '\\') {
+      i += 1
+      continue
+    }
+    if (s[i] === '|') cols += 1
+  }
+  return cols
+}
+
+/** Whether `text` ends inside a GFM §4.10 table (including blockquoted, 1/2-dash, header-only, single-column and pipeless continuation rows). */
+export function endsInTable(text: string): boolean {
+  let fence: { marker: string; depth: number } | undefined
+  let inTableDepth: number | undefined
+  let prevHeader: { depth: number; cols: number } | undefined
+
+  for (const raw of text.trimEnd().split('\n')) {
+    const { depth, body } = stripQuotes(raw)
+    if (fence !== undefined) {
+      if (depth === fence.depth && closesFence(body, fence.marker)) fence = undefined
+      inTableDepth = undefined
+      prevHeader = undefined
+      continue
+    }
+    const open = openingFence(body)
+    if (open !== undefined) {
+      fence = { marker: open, depth }
+      inTableDepth = undefined
+      prevHeader = undefined
+      continue
+    }
+    if (body.trim() === '') {
+      inTableDepth = undefined
+      prevHeader = undefined
+      continue
+    }
+    if (inTableDepth !== undefined) {
+      if (depth === inTableDepth && !TABLE_BREAKER.test(body) && !isRule(body)) continue
+      inTableDepth = undefined
+    }
+    if (
+      prevHeader !== undefined &&
+      prevHeader.depth === depth &&
+      UNESCAPED_PIPE.test(body) &&
+      TABLE_DELIM.test(body) &&
+      tableColumns(body) === prevHeader.cols
+    ) {
+      inTableDepth = depth
+      prevHeader = undefined
+      continue
+    }
+    prevHeader =
+      UNESCAPED_PIPE.test(body) && !TABLE_BREAKER.test(body) && !isRule(body)
+        ? { depth, cols: tableColumns(body) }
+        : undefined
+  }
+  return inTableDepth !== undefined
+}
 
 /**
  * `text` with `mark` before it, after a space, or on a line of its own when `text` starts with a
  * line a mark before it would change.
  */
 function markBefore(text: string, mark: string): string {
-  const start = text.replace(/^\s*\n/, '')
-  const first = start.slice(0, (start + '\n').indexOf('\n'))
-  const startsInBlock = BLOCK_START.test(first) || isRule(first) || openingFence(first) !== undefined
+  const start = text.replace(/^(?:[ \t]*\n)+/, '')
+  const nl = start.indexOf('\n')
+  const first = nl < 0 ? start : start.slice(0, nl)
+  const second = nl < 0 ? undefined : start.slice(nl + 1, (start + '\n').indexOf('\n', nl + 1))
+  const startsInBlock =
+    BLOCK_START.test(first) ||
+    isRule(first) ||
+    openingFence(first) !== undefined ||
+    (second !== undefined && endsInTable(`${first}\n${second}`))
 
   return startsInBlock ? `${mark}${GAP}${start}` : `${mark} ${text}`
+}
+
+/** The markdown of a block drawn fully open with no stretch marks (used when /stretch off is active). */
+export function drawBlockPlain(block: Block): string {
+  const body = written(block.segments)
+  return block.header === undefined ? body : `${block.header.hashes} ${block.header.title}${GAP}${body}`
 }
 
 /**

@@ -1,13 +1,13 @@
 {
   "name": "cc-stretch",
-  "version": "0.7.4",
+  "version": "0.7.5",
   "description": "Stretchtext replies for Claude Code: short by default, each phrase grows in place when you click it",
   "types": "./types/index.d.ts",
   "userConfig": {
     "startOn": {
       "type": "boolean",
       "title": "Stretchtext on at start",
-      "description": "Whether each session starts with stretchtext on: Claude gets the stretchtext guide in the system prompt, and stretches are drawn closed for you to open. Off, Claude gets no guide and every stretch is drawn open. /cc-stretch:stretch switches it for the session.",
+      "description": "Whether each session starts with stretchtext on: Claude gets the stretchtext guide, and stretches are drawn closed for you to open. Off (the default), Claude gets no guide and every stretch is drawn open unless a cc-stretch output style, such as cc-stretch:bottom-line-stretch or cc-stretch:stretchtext, is active. /cc-stretch:stretch switches it for the session.",
       "default": false
     },
     "motion": {
@@ -28,17 +28,29 @@
       "description": "Background of a phrase you can open: a hex colour such as #264f78, in any case, or the word tinted, which highlights each closed stretch in the colour its words take once open, blended 75% into the background. Its text turns near black or near white, whichever reads better. Empty, or anything else, for none.",
       "default": ""
     },
+    "palette": {
+      "type": "string",
+      "title": "Stretch colours",
+      "description": "Which colours the words an opened stretch adds, and the tinted highlight, are drawn in: light for a light screen, dark for a dark one, in any case. Empty, or anything else, follows the theme setting: a light or dark theme names its palette. Under any other, such as auto, the words take the theme's own colours and the tinted highlight stays dark.",
+      "default": ""
+    },
     "systemPromptGuide": {
       "type": "boolean",
       "title": "Phrase guide in the system prompt",
-      "description": "Whether Claude gets the stretchtext phrase guide in the system prompt while stretchtext is on and no cc-stretch output style is active. Off, Claude gets no guide, and a setup with managed settings has no skipped hook to report for it. A cc-stretch output style holds its own rules either way.",
+      "description": "Whether the plugin registers prompt.compose to send the stretchtext guide in the system prompt. Off, the hook is not registered, so a setup with managed settings has no skipped hook to report for it while using /output-style cc-stretch:stretchtext.",
       "default": true
     },
     "filterWhileStreaming": {
       "type": "boolean",
       "title": "Short forms while streaming",
-      "description": "Whether a reply shows each stretch as its short form while it streams. Off, a stretch shows its markup until it closes, and a setup with managed settings has no skipped hook to report for it. The finished reply is drawn the same either way.",
+      "description": "Whether the plugin registers classic.MessageDisplay to show each stretch as its short form while a reply streams. Off, the hook is not registered, so raw markup shows until the reply finishes and a setup with managed settings has no skipped hook to report for it.",
       "default": true
+    },
+    "trialGuide": {
+      "type": "string",
+      "title": "Guide on trial",
+      "description": "For comparing two guides on your own sessions (https://github.com/pro-vi/cc-stretch/blob/main/bench/README.md#adopting-a-guide): the absolute path of a text file holding a guide. Half of your sessions, picked by their id, then carry that text in place of the plugin's guide. A session reads the file once, at its first request under the setting, and keeps that text to its end. A file that is missing or empty leaves every session on the plugin's guide. Empty for none.",
+      "default": ""
     }
   }
 }

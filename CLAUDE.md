@@ -18,31 +18,40 @@ and in time a guide chosen for each model Claude Code runs.
 
 ## Where each promise is kept
 
-- How Claude writes: `hooks/guide.ts`, added to the system prompt while stretchtext is on and no
-  cc-stretch output style is active and the `systemPromptGuide` setting is on (off, the hook is not
-  registered); a setup with managed settings skips that hook (`docs/BACKLOG.md`,
-  managed-setup-limit), and the guide is not sent another way. Change
-  it only through the guide bench (`bench/README.md`). A new way Claude gets stretchtext wrong first
-  becomes a rule in `bench/rules.ts`, with examples that must fail and pass in
-  `tests/bench.test.ts`; then the guide change that should fix it becomes a variant in
-  `bench/guides.ts` and answers the bench's tasks beside the current guide, held-out tasks included.
-- How Claude writes under a cc-stretch output style (`output-styles/*.md`, chosen as
-  `cc-stretch:<file>`): the style holds the format and its stretch rules, first in the file with a
-  worked example, and the guide is not added. `hooks/style.ts` reads the style's name at the
-  session's start and with each typed prompt and keeps it in plugin state: a cc-stretch style turns
-  stretchtext on and makes `motion` `auto` instant.
+- How Claude writes: `hooks/guide.ts`, sent with every session (requires Claude Code 2.1.300 or
+  later, because `prompt.change` is hooked by exact name). `output-styles/stretchtext.md` sets
+  `keep-coding-instructions: true` and mirrors `hooks/guide.ts` byte for byte for managed, Team and
+  Enterprise accounts where `prompt.compose` is skipped. It stays short and straightforward,
+  one-shot examples aside. Change it only through the guide bench (`bench/README.md`). A new way
+  Claude gets stretchtext wrong first becomes a rule in
+  `bench/rules.ts`, with examples that must fail and pass in `tests/bench.test.ts`; then the guide
+  change that should fix it becomes a variant in `bench/guides.ts` and answers the bench's tasks
+  beside the current guide, held-out tasks included. A variant that passes them is then adopted on
+  a trial in live sessions, counted by `bench/live.ts` (`bench/README.md`, Adopting a guide).
+- How Claude writes under this fork's output style, `output-styles/bottom-line-stretch.md` (chosen
+  as `cc-stretch:bottom-line-stretch`): the style holds the format and its own stretch rules, and
+  the guide is not added. Any `cc-stretch:` output style, read from `config.list` in
+  `hooks/register.tsx`, turns stretchtext on and makes the default `motion`, `auto`, instant; under
+  any other style `auto` grows. `startOn` is off by default.
 - How a stretch is drawn: `hooks/layout.ts`, `hooks/grow.ts` and `hooks/reply.tsx`. While a
-  stretch grows or shrinks, the words already on screen stay where they are.
-- How a reply looks while it streams: the `classic.MessageDisplay` hook in `hooks/register.tsx`
-  shows each stretch as its short form, registered only while the `filterWhileStreaming` setting is
-  on; a setup with managed settings skips it.
-- Which Claude Code loads it: 2.1.300 or later, the first with `prompt.change`, which
-  `hooks/register.tsx` hooks by name.
+  stretch grows or shrinks, the words already on screen stay where they are. In the Claude desktop
+  app `hooks/register.tsx` hands the reply over as markdown and the app lays it out; whether the
+  words stay where they are there is not checked.
+- Pi coding-agent extension: `pi/`, checked against `@earendil-works/pi-coding-agent` 0.87.1. Runs
+  under Node 24's native TypeScript loader, which requires `.ts` extensions on relative imports, so
+  `pi/` imports only zero-import `hooks/parse.ts` and `hooks/guide.ts` (never `hooks/layout.ts` or
+  `hooks/grow.ts`).
 
 ## Checks
 
 - `npm test` runs `claude plugin validate .` and `claude plugin test .`. As of Claude Code 2.1.302
   a test file may import only `claude-code`, `claude-code/testing` and the plugin's own files.
+- `npm run test:pi` runs `node --test pi/*.spec.ts`. Pi tests are named `*.spec.ts` so `claude
+  plugin test .` does not execute them against Claude Code's harness.
+- `npm run typecheck:pi` typechecks the Pi extension against `pi/tsconfig.json`.
+- `bun bench/stub/check.ts` runs the offline bench stand-in checks and verifies that
+  `output-styles/stretchtext.md` keeps coding instructions on and matches `hooks/guide.ts` byte for
+  byte.
 - `claude plugin test .` runs every `*.test.ts` and `*.test.tsx` under the folder, git-ignored ones
   too (as of Claude Code 2.1.304), so a file named that way anywhere in it runs against today's
   hooks and can fail `npm test` for everyone: a probe kept in `bench/out/`, or a copy of the plugin
@@ -52,8 +61,4 @@ and in time a guide chosen for each model Claude Code runs.
   `.claude-plugin/types/` when it loads the plugin from this folder (`claude --plugin-dir .`).
 - A comment or doc that says how Claude Code behaves names the version it was checked against: the
   plugin API changes between releases.
-- The pi extension in `pi/` has its own checks: `npm run test:pi` runs `pi/*.spec.ts` under
-  `node --test`, and `npm run typecheck:pi` typechecks it. Its specs are named `.spec.ts` so that
-  `claude plugin test .` does not run them. It may import `hooks/parse.ts` and nothing else from
-  `hooks/`, with the `.ts` written out: `node --test` resolves no import without its extension.
 - E2E map: `docs/e2e-map.md`, how to prove a change in a live Claude Code session.

@@ -9,6 +9,11 @@ declare module 'claude-code' {
        * different words.
        */
       seen: Shaped<{ source: string; name: string }[]>
+      /**
+       * Per reply drawn in the desktop app: the stretch growing open or shrinking shut there, and how
+       * much of its long form shows, 0 to 1; null while none is.
+       */
+      growing: StateFamily<{ key: string; progress: number } | null>
       /** Per group of tool calls: whether the reader opened it. */
       groups: StateFamily<boolean>
       /**
@@ -32,16 +37,8 @@ declare module 'claude-code' {
       lettering: { action: 'open' | 'close'; targets: { letter: string; member: string; key: string }[] } | null
       /** The style the toolbar is trying (marks, highlight: a hex colour, `tinted` or empty), drawn in place of the saved one until saved; null for none. */
       look: { marks: string[]; highlight: string } | null
-      /**
-       * Whether /cc-stretch:stretch turned stretchtext on or off for this session; null until it is
-       * run, while a cc-stretch output style, else the `startOn` setting, decides.
-       */
+      /** Whether /cc-stretch:stretch turned stretchtext on or off for this session; null until run, while `startOn` (or the plugin's output style) decides. */
       switched: boolean | null
-      /**
-       * The name (`cc-stretch:<file>`) of the cc-stretch output style the session runs under, as last
-       * read at the session's start or a typed prompt; null under another style or none.
-       */
-      styleName: string | null
       /** Whether /cc-stretch:style has the toolbar open. */
       toolbar: boolean
       /** Which action holds the toolbar's one-at-a-time claim, a save or a close; null while none does. */
@@ -52,6 +49,8 @@ declare module 'claude-code' {
        * none of its flushes is pending; null for a message left as written.
        */
       streams: Record<string, { open: { isLong: boolean }[]; fence: string | undefined; span: string | undefined } | null>
+      /** The guide this session carries under the `trialGuide` setting, once settled; null until then. */
+      guide: string | null
     }
   }
 }

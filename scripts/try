@@ -4,11 +4,10 @@
 #
 #   scripts/try [--style <name>|none] [claude arguments...]
 #
-# --style <name> runs the session under this checkout's output style output-styles/<name>.md
-# (cc-stretch:<name>, default bottom-line-stretch), which holds its own stretch rules.
-# --style none keeps your own output style, and the phrase guide goes in the system prompt. Every
-# other argument is passed on to claude: scripts/try --model sonnet. CC_STRETCH_TRY_DRY=1 prints the
-# command instead of running it.
+# --style <name> runs under this checkout's output style output-styles/<name>.md (cc-stretch:<name>,
+# default bottom-line-stretch), for example `--style stretchtext`. --style none keeps your own output
+# style and adds the phrase guide in the system prompt. Every other argument goes to claude: scripts/try --model sonnet.
+# CC_STRETCH_TRY_DRY=1 prints the command instead of running it.
 set -euo pipefail
 
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -31,6 +30,10 @@ done
 if [[ "$style" == none ]]; then
   chosen=''
 else
+  if [[ ! -f "$repo/output-styles/$style.md" ]]; then
+    printf 'scripts/try: no output style at %s/output-styles/%s.md\n' "$repo" "$style" >&2
+    exit 1
+  fi
   chosen="\"outputStyle\":\"cc-stretch:$style\","
 fi
 settings="{$chosen\"enabledPlugins\":{\"cc-stretch@cc-stretch\":false},\"pluginConfigs\":{\"cc-stretch\":{\"options\":{\"startOn\":true}}}}"

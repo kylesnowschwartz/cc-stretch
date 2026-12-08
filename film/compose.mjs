@@ -1,6 +1,8 @@
 // Renders a film frame by frame from its page and recorded take, then muxes the music. Without
 // --release it is the launch film, from film.html and out/take; with --release=<version> it is that
-// release's film, from release.html, releases/<version>/cut.js and out/releases/<version>/take.
+// release's film, from release.html, releases/<version>/cut.js and out/releases/<version>/take, with
+// pictures/<name>.png beside it for each picture the cut names in CUT.pictures, and
+// releases/<version>/music.js for its soundtrack if the release has one.
 //   node film/compose.mjs --stills=1,9,20     one JPEG per time, in out/stills/
 //   node film/compose.mjs --audio             the soundtrack alone, out/soundtrack.wav
 //   node film/compose.mjs --mux               new sound over the frames already rendered
@@ -69,8 +71,13 @@ const page = await browser.newPage({ viewport: { width: 1920, height: 1080 } });
 const withFress = process.argv.includes('--fress');
 if (release) {
 	await page.goto(`file://${FILM}/release.html`);
-	await page.evaluate((take) => { window.TAKE = take; }, readTake(`${OUT}/take`));
 	await page.addScriptTag({ path: `${FILM}/releases/${release}/cut.js` });
+	await page.evaluate((take) => { window.TAKE = take; }, readTake(`${OUT}/take`));
+	// A cut may name pictures too, CUT.pictures = ['desktop-closed'], each out/…/pictures/<name>.png:
+	// the page gets window.PICTURES, each picture's URL by name, to show with setImage (kit.js).
+	const pictures = (await page.evaluate(() => window.CUT.pictures ?? [])).map((name) => [name, `${OUT}/pictures/${name}.png`]);
+	for (const [name, file] of pictures) if (!existsSync(file)) throw new Error(`the cut names the picture ${name}, and ${file} is missing`);
+	await page.evaluate((all) => { window.PICTURES = Object.fromEntries(all); }, pictures.map(([name, file]) => [name, `file://${file}`]));
 } else {
 	execFileSync('npx', ['-y', 'esbuild@0.25', `${FILM}/grow-entry.ts`, '--bundle', '--format=iife', '--global-name=Grow', `--outfile=${OUT}/grow.js`], { stdio: 'ignore' });
 	await page.goto(`file://${FILM}/film.html`);
@@ -93,6 +100,11 @@ if (release) {
 	}
 	await page.evaluate((a) => { window.ARCHIVE = a; }, archive);
 }
+// Every face the page's stylesheets name is loaded before the first frame: as of Playwright 1.62.0's
+// Chromium a face loads when text is first set in it, so a scene that measures text in a face not yet
+// used would measure a fallback font.
+const unloaded = await page.evaluate(async () => (await Promise.all([...document.fonts].map((face) => face.load().then(() => null, () => `${face.weight} ${face.family}`)))).filter(Boolean));
+if (unloaded.length > 0) console.log('faces that did not load, so text measured in them is off:', [...new Set(unloaded)].join(', '));
 const FINAL = `${OUT}/${release ? `cc-stretch-${release}` : withFress ? 'cc-stretch-fress' : 'cc-stretch'}.mp4`;
 await page.evaluate(() => window.setState({ t: 0 }));
 const total = await page.evaluate(() => window.TOTAL);
@@ -105,7 +117,8 @@ async function shoot(t, path) {
 async function soundtrack() {
 	const cues = await page.evaluate(() => ({ total: window.TOTAL, clicks: window.CLICKS, typing: window.TYPING, ...window.CUES }));
 	await page.addScriptTag({ path: `${FILM}/instruments.js` });
-	await page.addScriptTag({ path: `${FILM}/${release ? 'release-music.js' : 'music.js'}` });
+	const ownMusic = release && `${FILM}/releases/${release}/music.js`;
+	await page.addScriptTag({ path: !release ? `${FILM}/music.js` : existsSync(ownMusic) ? ownMusic : `${FILM}/release-music.js` });
 	const wav = await page.evaluate((c) => window.renderMusic(c), cues);
 	writeFileSync(`${OUT}/soundtrack.wav`, Buffer.from(wav, 'base64'));
 }
@@ -138,6 +151,8 @@ if (!process.argv.includes('--mux')) {
 await soundtrack();
 await browser.close();
 
+// The film's sound, in kilobits a second.
+const AUDIO_KBPS = 160;
 // One fixed gain to -16 LUFS, measured first, so the level never rides up and down with the music.
 // ffmpeg prints the ebur128 summary on stderr.
 const measured = spawnSync('ffmpeg', ['-hide_banner', '-i', `${OUT}/soundtrack.wav`, '-af', 'ebur128', '-f', 'null', '-'], { encoding: 'utf8' }).stderr;
@@ -145,19 +160,20 @@ const loudness = Number(/I:\s+(-?[\d.]+) LUFS/.exec(measured.split('Summary').at
 if (!Number.isFinite(loudness)) throw new Error('could not measure the soundtrack loudness');
 execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-framerate', String(FPS), '-i', `${OUT}/frames/%05d.jpg`, '-i', `${OUT}/soundtrack.wav`,
 	'-filter_complex', `[1:a]volume=${(-16 - loudness).toFixed(2)}dB,alimiter=limit=0.89:level=false,afade=t=in:d=0.2,afade=t=out:st=${(total - 1.2).toFixed(2)}:d=1.2[a]`, '-map', '0:v', '-map', '[a]',
-	'-c:v', 'libx264', '-preset', 'slow', '-crf', '20', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '160k', '-shortest', '-movflags', '+faststart', FINAL]);
+	'-c:v', 'libx264', '-preset', 'slow', '-crf', '20', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', `${AUDIO_KBPS}k`, '-shortest', '-movflags', '+faststart', FINAL]);
 const size = statSync(FINAL).size;
 console.log('done', total.toFixed(2), 's ->', FINAL, size, 'bytes');
 
 // A video attached to a GitHub comment or release note plays inline up to 10 MB on a free plan (GitHub
 // Docs, "Attaching files", read 2026-10-16). A film over that gets a copy encoded to fit, in two passes
-// at a fixed bitrate, since CRF sets quality, not size.
+// at a fixed bitrate, since CRF sets quality, not size. Its sound is the film's own, copied: encoded a
+// second time it peaked over full scale (+0.1 dBFS where the film's is -0.9, with ffmpeg 9.0.2's aac).
 const LIMIT = 10_000_000;
 if (size > LIMIT) {
-	const kbps = Math.floor((0.9 * LIMIT * 8) / total / 1000 - 128);
+	const kbps = Math.floor((0.9 * LIMIT * 8) / total / 1000 - AUDIO_KBPS);
 	const web = FINAL.replace(/\.mp4$/, '-web.mp4');
 	const encode = ['-y', '-loglevel', 'error', '-i', FINAL, '-c:v', 'libx264', '-preset', 'slow', '-b:v', `${kbps}k`, '-passlogfile', `${OUT}/enc`];
 	execFileSync('ffmpeg', [...encode, '-pass', '1', '-an', '-f', 'mp4', '/dev/null']);
-	execFileSync('ffmpeg', [...encode, '-pass', '2', '-c:a', 'aac', '-b:a', '128k', '-movflags', '+faststart', web]);
+	execFileSync('ffmpeg', [...encode, '-pass', '2', '-c:a', 'copy', '-movflags', '+faststart', web]);
 	console.log('under', LIMIT, 'bytes ->', web, statSync(web).size, 'bytes');
 }

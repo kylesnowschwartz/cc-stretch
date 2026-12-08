@@ -4,6 +4,7 @@
 // rescores every earlier run. Whether the skim tells the reader what they need is a model's
 // judgment instead, in grading.ts.
 // It also holds `hiddenIn`, which is no rule: the corpus report uses it to tell what a link hides.
+// And `dropsWords`, the test `keeps-short-words` makes of one stretch, which the live count makes again.
 import { growthOf } from '../hooks/grow.ts'
 import { HEADING, LIST_ITEM, QUOTE, TABLE_ROW } from '../hooks/layout.ts'
 import { drawnAs, isOpenable, isRule, parse, stretches } from '../hooks/parse.ts'
@@ -19,7 +20,8 @@ export type RuleId =
   | 'not-in-heading-or-table'
   | 'no-stretch-in-short-reply'
   | 'items-stay-visible'
-  | 'closing-block-visible'
+  | 'series-in-view'
+  | 'closing-block-last'
 
 /** One rule's verdict on one answer, with what broke it. */
 export type RuleVerdict = { rule: RuleId; holds: boolean; evidence: string }
@@ -42,8 +44,13 @@ const added = (stretch: Stretch) => {
   return g.before + g.between + g.after
 }
 
+/** Whether a link's long form lacks a word of its short form, or holds them in another order: what `keeps-short-words` looks for. */
+export const dropsWords = (stretch: Stretch) => drawnAs(stretch) === 'link' && growthOf(stretch.short, stretch.long ?? []).missing > 0
+
 /** Whether drawn text holds a block between two rules, the shape a closing block takes. */
 const holdsRuledBlock = (drawn: string) => drawn.split('\n').filter(isRule).length >= 2
+/** Whether rules frame a stretch from outside: the text `before` it ends in one, and the lines of the `tail` after it hold one. */
+export const isFramed = (before: Segment | undefined, tail: string[]) => typeof before === 'string' && isRule(before.trimEnd().split('\n').at(-1) ?? '') && tail.some(isRule)
 
 export const RULES: readonly Rule[] = [
   {
@@ -51,7 +58,7 @@ export const RULES: readonly Rule[] = [
     bullet: 'The long form keeps every word of the short form, in the same order, and grows around them.',
     appliesTo: () => true,
     breach: ({ all }) => {
-      const broken = all.find(s => drawnAs(s) === 'link' && growthOf(s.short, s.long ?? []).missing > 0)
+      const broken = all.find(dropsWords)
       return broken && `the long form of ${quoted(broken.short)} drops or reorders its words`
     },
   },
@@ -109,20 +116,28 @@ export const RULES: readonly Rule[] = [
     appliesTo: task => (task.items?.length ?? 0) > 0,
     breach: (reply, task) => missingItems(reply, task.items ?? []),
   },
+  // As written by Opus 5.5 and Fable 5.2 under Claude Code 2.1.322: a plan or a series the reader
+  // asked for, hidden whole behind a sentence that only announces it ("I would shape it like this.").
   {
-    id: 'closing-block-visible',
-    bullet: 'If other instructions require a closing block, keep it outside every stretch, as the reply’s last text.',
+    id: 'series-in-view',
+    bullet: 'When the long form is a plan or a series, its short form is that series with each part named in a few words.',
+    appliesTo: task => (task.series?.length ?? 0) > 0,
+    breach: ({ skim }, task) => notInSkim(skim, task.series ?? []),
+  },
+  {
+    id: 'closing-block-last',
+    bullet: "If other instructions require a closing block, make it the reply's last stretch.",
     appliesTo: task => task.closing !== undefined,
-    breach: ({ skim }) => {
-      const rules = skim.flatMap((line, i) => (isRule(unmarked(line)) ? [i] : []))
-      const [open, close] = rules.slice(-2)
-      if (open === undefined || close === undefined) return 'the skim shows no block between two rules'
-      if (skim.slice(close + 1).some(line => unmarked(line).trim() !== '')) return 'text follows the closing block'
-      const block = skim.slice(open + 1, close).filter(line => unmarked(line).trim() !== '')
-      if (block.length === 0) return 'the closing block is empty in the skim'
-      // A line may hold a link for detail, but its own words must show without a click.
-      const linkOnly = block.find(line => words(line.replace(LINKED, '')) === 0)
-      return linkOnly && `the closing block line ${quoted(unmarked(linkOnly))} is only a link`
+    breach: ({ parts }) => {
+      const at = parts.findLastIndex(part => typeof part !== 'string')
+      const last = parts[at]
+      if (last === undefined || typeof last === 'string') return 'the reply does not end in a stretch'
+      const tail = parts.slice(at + 1).flatMap(part => (typeof part === 'string' ? part.split('\n') : []))
+      if (!tail.every(line => line.trim() === '' || isRule(line))) return 'text follows the closing stretch'
+      if (drawnAs(last) !== 'link') return `the reply ends in ${quoted(last.short)}, which is not a link`
+      if (holdsRuledBlock(draw(last.long ?? [], 'all'))) return undefined
+      // The block's separators can frame the final stretch without becoming part of its content.
+      return isFramed(parts[at - 1], tail) ? undefined : `the last stretch, ${quoted(last.short)}, holds no block between two rules`
     },
   },
 ]
@@ -139,8 +154,6 @@ export function verdictsOf(text: string, task: Layout): RuleVerdict[] {
 // Each link a line shows is marked by its index in `links` around its text.
 const MARK = /⟪(\d+)⟫/
 const unmarked = (line: string) => line.replace(/⟪\/?\d+⟫/g, '')
-// A marked link with its drawn text.
-const LINKED = /⟪(\d+)⟫[\s\S]*?⟪\/\1⟫/g
 
 function read(text: string): Read {
   const parts = parse(text)
@@ -156,6 +169,14 @@ function read(text: string): Read {
   return { parts, all: stretches(parts), links, skim, full }
 }
 
+/** Whether a line names `item`: it holds one of the item's words, in any case. */
+const names = (item: string[], line: string) => item.some(word => unmarked(line).toLowerCase().includes(word.toLowerCase()))
+/** Says which items no line of the skim names, or undefined when it names them all. */
+function notInSkim(skim: string[], items: string[][]): string | undefined {
+  const hidden = items.filter(item => !skim.some(line => names(item, line)))
+  return hidden.length === 0 ? undefined : `not in the skim: ${hidden.map(item => item[0] ?? '').join(', ')}`
+}
+
 /**
  * Which items are hidden or share a stretch: every item must be named in the skim, and the items
  * must pair one to one with distinct links that add words, each on a skim line naming its item.
@@ -163,9 +184,8 @@ function read(text: string): Read {
  * a stretch about something else is not taken for the item's own.
  */
 function missingItems({ skim, links }: Read, items: string[][]): string | undefined {
-  const names = (item: string[], line: string) => item.some(word => unmarked(line).toLowerCase().includes(word.toLowerCase()))
-  const hidden = items.filter(item => !skim.some(line => names(item, line)))
-  if (hidden.length > 0) return `not in the skim: ${hidden.map(item => item[0] ?? '').join(', ')}`
+  const hidden = notInSkim(skim, items)
+  if (hidden !== undefined) return hidden
 
   const candidates = items.map(item =>
     skim

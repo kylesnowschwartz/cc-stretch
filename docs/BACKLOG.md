@@ -1,26 +1,27 @@
 # Backlog
 
-Lanes awaiting triage. Verdicts: architect | direct | drop | defer | pending.
-Checkbox marks a lane consumed (plan written, or direct commit landed).
+Tickets awaiting triage. Verdicts: architect | direct | drop | defer | pending.
+Checkbox marks a ticket consumed (plan written, or direct commit landed).
 
-## Lanes
+## Tickets
 
 - [ ] **plugin-folder** — an install copies the plugin, not the repo's dev tools · verdict: direct
 - [ ] **renderers-use-drawn-as** — every renderer draws a stretch the way `drawnAs` says · verdict: direct
-- [ ] **keyboard-item-words** — the list rule finds the reply item by the words a reply uses for it · verdict: direct
-- [ ] **judge-controls** — a grading run whose judge misgrades a known answer is refused · verdict: direct
+- [x] **keyboard-item-words** — the list rule finds the reply item by the words a reply uses for it · verdict: direct
+- [x] **judge-controls** — a grading run whose judge misgrades a known answer is refused · verdict: direct
 - [ ] **bench-one-copy** — each prompt, flag list and scoring rule in the bench exists once · verdict: defer · promote when: the README's numbers are next rerun
 - [ ] **letters-with-ime** — letters work with an input method on, or the README says to switch it off · verdict: pending · needs: a live session with a Chinese or Japanese input method
 - [ ] **bench-outside-git** — the bench runs from a source archive · verdict: defer · signal: `Command failed: git rev-parse HEAD` · promote when: someone runs the bench from an archive
-- [ ] **replay-counts-recomputed** — published replay counts follow the current measurement · verdict: defer · signal: none · promote when: a change to what the skim counts
+- [x] **replay-counts-recomputed** — published replay counts follow the current measurement · verdict: defer · signal: none · promote when: a change to what the skim counts
 - [ ] **nested-key-separator** — no two stretches in a reply share a key · verdict: defer · signal: none · promote when: a stretch opens a different one, or opens in its holder's colour
 - [ ] **old-replies-live** — on Claude Code 2.1.300, a reply from before a style save keeps its stretches · verdict: pending · needs: a live session on Claude Code 2.1.299 or 2.1.300
-- [ ] **theme-read** — stretch colours follow the theme the screen shows · verdict: defer · signal: none · promote when: a reader on a light screen reports dark highlights
+- [ ] **theme-read** — under `auto` or a custom theme, the tinted highlight follows the screen and a stretch opened earlier fades · verdict: defer · signal: none · promote when: Claude Code gives a plugin the theme the screen shows, or a reader under `auto` on a light screen reports dark highlights
 - [ ] **tinted-256** — the four tinted highlights stay four colours on a 256-colour terminal · verdict: defer · signal: none · promote when: a reader reports two tinted stretches in one colour
 - [ ] **tinted-neighbours** — stretches side by side on screen differ in tinted colour · verdict: pending · needs: a design call on whether neighbours on screen must differ
 - [ ] **open-colour-gap** — opened words are in their colour from their first frame · verdict: defer · signal: none · promote when: the gap shows in a recorded take
 - [ ] **wrap-across-styles** — a style change inside a word is never a place to break a row · verdict: direct · signal: a row that starts with `.` after a link, or a pressed word that moves a row on the first frame of opening · promote when: now; it breaks the promise that words on screen stay where they are
-- [ ] **refusal-as-answer** — a call the safety filter stopped counts as a failed call, never as an answer · verdict: direct · signal: an `ok` row whose text says it was "stopped by a safety classifier"
+- [x] **refusal-as-answer** — a call the safety filter stopped counts as a failed call, never as an answer · verdict: direct · signal: an `ok` row whose text says it was "stopped by a safety classifier"
+- [x] **refusal-stop-says-so** — a run stopped by safety-filter refusals says that, and is not resumed on the same account unseen · verdict: direct · signal: `safeguards flagged this message` in a run's log
 - [ ] **lead-in-bold-sentence** — a bold sentence ends the words before a lone period, as a plain one does · verdict: direct
 - [ ] **nested-note-names** — the note names a lone period inside an opened long form by its words, not "." · verdict: direct
 - [ ] **dead-letter** — a stretch with nothing on screen to press takes no keyboard letter · verdict: direct
@@ -28,19 +29,23 @@ Checkbox marks a lane consumed (plan written, or direct commit landed).
 - [ ] **posts-hold-opens** — the note names every stretch the reader opened, however close together two presses land · verdict: pending · needs: how far apart a click's press and release reach the terminal, a trackpad tap included
 - [ ] **desktop-lead-in** — in the desktop app, the words before a lone period open its stretch too · verdict: pending · needs: a look at the desktop app: what a drag or double-click that starts on link text does, and what `[](…)` draws
 - [ ] **nested-lead-in** — a lone period inside an opened long form has words to click · verdict: defer · signal: none · promote when: a reader reports a one-cell period in an opened detail
-- [ ] **reading-note-test** — a bench task shows whether Claude says again what the reader left closed, once the note tells it · verdict: defer · signal: none · promote when: a guide change touches the reading-note paragraph, or the note's wording changes
-- [ ] **fresh-held-out** — an adoption is decided on tasks no guide variant was shaped on · verdict: defer · signal: none · promote when: a variant is about to be adopted on task results read while shaping it
+- [x] **reading-note-test** — a bench task shows whether Claude says again what the reader left closed, once the note tells it · verdict: defer · signal: none · promote when: a guide change touches the reading-note paragraph, or the note's wording changes
+- [ ] **fresh-held-out** — a variant's guard run is on tasks no guide variant was shaped on · verdict: defer · signal: none · promote when: a variant is about to go to a live trial on task results read while shaping it
 - [ ] **unreported-outcomes** — a long form never states an outcome its evidence does not give · verdict: direct
 - [ ] **post-pass-stretcher** — a hook turns Claude's finished plain reply into stretchtext · verdict: pending · needs: a live check that a `turn.step` rewrite is shown and recorded
-- [ ] **opened-from-doc** — `openedFrom`'s comment in `bench/measure.ts` describes the note as 0.5.2 writes it · verdict: defer · promote when: the next change to `bench/measure.ts`
+- [x] **opened-from-doc** — `openedFrom`'s comment in `bench/measure.ts` describes the note as 0.5.2 writes it · verdict: defer · promote when: the next change to `bench/measure.ts`
 - [ ] **label-short-forms** — a short form over several sections states their gist, not their topic · verdict: defer · signal: none · promote when: a change with a mechanism none of the six tried shares
-- [ ] **closing-gist-kept** — the closing stretch's short form is in the block it opens · verdict: pending · needs: what the reader sees when such a stretch opens
-- [ ] **managed-setup-limit** — the README says Team, Enterprise and managed setups never get the guide · verdict: direct
+- [ ] **closing-gist-kept** — the closing stretch's short form is in the block it opens · verdict: pending · needs: what the reader sees when such a stretch opens, and a live trial of a guide with the reworded closing bullet
 - [ ] **desktop-first-request** — the guide reaches the desktop app's first request · verdict: pending · needs: whether the desktop app's `ui_attach` arrives before its first request
-- [ ] **long-session-drift** — a bench task shows whether Claude stops writing stretches deep in a long session · verdict: defer · signal: none · promote when: a second report of stretches stopping in a long session
+- [ ] **long-session-drift** — Claude keeps writing stretches deep in a long session · verdict: defer · signal: `node bench/depth.ts` on a reader's transcripts · promote when: its counts show long replies that were sent the guide going plain
 - [ ] **copy-on-select** — the plugin's selection copies when Claude Code's own would · verdict: pending · needs: a design call on whether a drag or double-click in a paragraph the plugin draws follows "Copy on select"
 - [ ] **windows-link-opener** — on Windows a ctrl- or alt-click on a link in a paragraph that holds a stretch opens it · verdict: pending · needs: a live session on Windows
-- [ ] **desktop-before-2.1.300** — cc-stretch loads in a desktop app that bundles a Claude Code before 2.1.300 · verdict: defer · signal: none · promote when: a reader reports the desktop app bundling a Claude Code before 2.1.300
+- [ ] **desktop-before-2.1.300** — the desktop app on a bundled Claude Code before 2.1.300 shows stretches with 0.5.3 · verdict: drop · superseded in 0.7.0 (exact `prompt.change` requires Claude Code 2.1.300+)
+- [ ] **live-checks-theme** — the live checks pass whatever theme the person has set · verdict: direct
+- [ ] **marks-while-growing** — while a stretch grows or shrinks, no frame draws a mark the finished text hides, or hides one it draws · verdict: defer · signal: none · promote when: a stray backtick, or words drawn italic that finish upright, shows in a recorded take, or a reader reports one
+- [ ] **unpaired-bold** — a `**` with no closing `**` on its line is text · verdict: defer · signal: none · promote when: a reader reports a line gone bold after a `**`
+- [ ] **pi-ctrl-t-demoted-copy** — toggling thinking blocks at the same width after a repeated unowned reply shows no extra copy · verdict: defer · signal: none · promote when: Pi exposes a hook or invalidation on thinking-block toggle
+- [ ] **copy-or-start-trial** — live trial of the `copy-or-start` long-form variant against the 0.6.0 guide · verdict: pending · needs: a 30+ session `trialGuide` split separate from 0.7.0
 
 ## plugin-folder
 
@@ -51,9 +56,10 @@ playwright), `docs/` 1.8 MB, then `bench/`, `film/` and `tests/`. The plugin its
 `types/`, `.claude-plugin/`) is about 110 KB.
 
 Move the plugin's manifest, `hooks/` and `types/` into a folder of their own and point the
-marketplace at it. Tests, bench and film import `../hooks`, and `bench/ab.ts` hashes
-`hooks/parse.ts` by path into each run's manifest (`ASKING_CODE`), so make the move when no bench
-run needs to resume.
+marketplace at it. Tests, bench and film import `../hooks`, `bench/ab.ts` hashes `hooks/layout.ts`
+and `hooks/parse.ts` by path into each run's manifest (`ASKING_CODE`), and `bench/live.ts` hashes
+`hooks/grow.ts`, `hooks/guide.ts`, `hooks/layout.ts` and `hooks/parse.ts` into `--write-counts`
+files (`COUNTING_CODE`), so make the move when no bench run or cross-machine counts file needs to resume.
 
 ## renderers-use-drawn-as
 
@@ -78,16 +84,31 @@ item's words. A run frozen on the old task then refuses to resume.
 A grade counts today when the judge's answer parses, so a judge that says yes to everything, or
 reads "never" backwards, passes every check. Add control answers with a known grade to each run
 (one that leaves out a must-know point, one that makes a forbidden claim), and refuse a run's
-grades when the judge gets a control wrong.
+grades when the judge gets a control wrong. Landed: `verifyJudgeControls` in `bench/grading.ts` runs
+seven controls (`KEY`, mirrored `CHECK`, and mirrored `LABELS`) across `ab.ts`, `resend.ts grade`,
+and `coverage.ts`, and `verifyLabelControls` runs the two mirrored `LABELS` controls in `live.ts`.
 
 ## bench-one-copy
 
-- `recall` and the rewrite prompt are in both `bench/ab.ts` and `bench/replay.ts`.
-- The code that turns verdicts into scores is in both `bench/report.ts` and `bench/coverage.ts`.
-- `bench/replay.ts` spells out the `claude -p` flags that `claudeArgs` in `bench/grading.ts` builds.
+- `recall` and `SHORT_WORDS` are now shared in `bench/measure.ts`; `REWRITE`, `POINTS`, `gradeCredit`,
+  `claudeArgs`, and `labelsOf` are shared in `bench/grading.ts`; `askClaude`, `MAX_CONSECUTIVE_FAILURES`,
+  temp-folder lifecycle, and ordered slot streaming live in `bench/runner.ts`; and `slotKey`,
+  `projectsRoots`, `turnLookup`, and `sampleSeeded` live in `bench/transcripts.ts`.
+- Remaining separate copies: `LONG_WORDS` (`150`) in `bench/counts.ts` and `bench/depth.ts`,
+  `--guide <name>=<file>` flag parsing in `bench/live.ts` and `bench/resend.ts`, and `resend.ts`'s
+  `stream-json` `--settings` request sender.
 
-`replay.ts`, `report.ts` and `coverage.ts` feed the README's numbers, so change them when those
-numbers are rerun, and the numbers change once.
+## refusal-stop-says-so
+
+With Sonnet 5.5 rewriting 60 live replies under Claude Code 2.1.322, six of a run's first fifty-one
+rewrites failed with "Sonnet 5.5's safeguards flagged this message", and almost every later one on
+that account did too: an invented reply about cache options was refused there and answered on
+another account, while a plain prompt was answered on both. `bench/ab.ts` stopped after eight
+failures in a row, as it should, and said only that; resumed, it sent the refused prompts again.
+Fix shape: when the failures that stop a run are such refusals, the stop line says so and says
+that a resume sends them again, and resuming a folder with unsettled safety-refused slots prints a
+warning before resending them. Not known: how long an account stays that way, and what in a
+rewrite request draws the first refusals.
 
 ## letters-with-ime
 
@@ -117,8 +138,9 @@ switch the input method off first.
 - Signal: none. Nothing compares the stored counts with what `bench/measure.ts` gives today.
 - Promote when: the next change to `bench/measure.ts` or `hooks/parse.ts` that changes what the
   skim counts. Neither file changed between b0585db and ec1b1d7.
-- Fix shape: `bench/report.ts` recomputes skim and full from each row's saved text with
-  `bench/measure.ts`; rows without text (the native rows) keep their stored counts.
+- Fix shape: `bench/report.ts` recomputes `skim` and `full` from each row's saved `text` with
+  `bench/measure.ts`; `original` and `recall` stay as stored in the replay file unless refreshed
+  from the source transcripts, and rows without `text` (the native rows) keep their stored counts.
 
 ## nested-key-separator
 
@@ -149,22 +171,24 @@ shows its stretches after the save.
 
 ## theme-read
 
-- Problem: `isLight` in `hooks/register.tsx` reads the `theme` row from `$.config.list` and takes
-  any value that does not start with `light` as dark. As of Claude Code 2.1.302 the row holds the
-  setting, so `auto` reads as `auto`, not as the theme it resolves to.
-- Failure sequence: theme `auto` on a light screen, a `custom:<name>` theme, a theme row another
-  plugin hides, or a list that fails. Under tinted, closed stretches sit on the dark palette's
-  near-black highlights (`#403002`, `#2c2240`, `#122623`, `#361e16`), readable with light text but
-  not the pale ones meant for a light screen. Opened words take the dark palette's colours on white,
-  at 1.3–1.9:1 contrast, as they did before 0.5.0.
+- Problem: as of Claude Code 2.1.322 the `theme` row from `$.config.list` holds the setting, and the
+  plugin API has no call for the theme the screen shows. Under a setting that names neither light
+  nor dark (`auto`, a `custom:<name>` theme, a theme row another plugin hides, a list that fails)
+  the hooks module cannot pick a palette, unless the `palette` setting names one
+  ([#24](https://github.com/pro-vi/cc-stretch/issues/24)).
+- Failure sequence: theme `auto` on a light screen, with the tinted highlight. Closed stretches sit
+  on the dark palette's near-black highlights (`#403002`, `#2c2240`, `#122623`, `#361e16`), readable
+  with light text but not the pale ones meant for a light screen. On either screen the opened words
+  are as the README's "Colours for your screen" says: the theme's own colours, none of them faded.
 - The read runs on every draw of a reply that is tinted or has an open stretch. A theme change is
   not one of the render hook's triggers, so a reply keeps its palette until it redraws for another
   reason, and two replies can show two palettes. The read's cost per draw is unmeasured.
 - Signal: none.
-- Promote when: a reader on a light screen reports dark highlights.
-- Fix shape: classify the value explicitly (`light*`, `dark*`, and a stated choice for `auto`,
-  `custom:*` and no row), with tests for a light row, an `auto` row and a failed list. Whether the
-  read can leave the draw depends on Claude Code telling a plugin the theme changed; unchecked.
+- Promote when: Claude Code gives a plugin the theme the screen shows, or a reader under `auto` on
+  a light screen reports dark highlights.
+- Fix shape: none until a plugin can read the theme the screen shows; then the palette follows it.
+  Whether the read can leave the draw depends on Claude Code telling a plugin the theme changed;
+  unchecked.
 
 ## tinted-256
 
@@ -239,7 +263,9 @@ and after it opens; making neighbours on screen differ is weighed against that.
 - Fix shape: in `claude()` in `bench/ab.ts`, which is not part of a run's hashed asking code, throw
   when the result's events show a refusal stop, or, if they show none, when an `ok` text holds that
   sentence; add a refusing case to `bench/stub/claude` and `bench/stub/check.ts`. Then delete the
-  refusal rows and resume, asking first in a folder another session is running.
+  refusal rows and resume, asking first in a folder another session is running. Landed: `isRefusal`
+  in `bench/measure.ts`, `askClaude` in `bench/runner.ts`, and `outcomeOf` in `bench/resend.ts`
+  reject safety-classifier refusals across every runner.
 
 ## lead-in-bold-sentence
 
@@ -330,15 +356,21 @@ the note's text, never Claude's reply to it. Fix shape: a task with an earlier t
 was opened, and a follow-up that needs a closed detail, with the note built by `hooks/register.tsx`'s
 code rather than retyped; arms `g0` and `g0` without that paragraph. It touches the hashed
 `bench/grading.ts`, so older run folders refuse to resume. About 36 writer and 108 judge calls.
+Landed: `bench/messages.ts` builds wire-accurate multi-turn histories with the `prompt.submit hook additional context: `
+preamble, and `bench/tasks.ts` holds three reading-note tasks (`note-unopened-lock`, `note-partial-open`,
+and held-out `note-unopened-env`).
 
 ## fresh-held-out
 
-The four `heldOut` tasks in `bench/tasks.ts` were read while `shortened-growth`,
+The first four `heldOut` tasks in `bench/tasks.ts` were read while `shortened-growth`,
 `shortened-growth-words` and `shortened-growth-last-words` were shaped, as the criterion written for
-each of those runs says, and the report splits only the layout-rule table by `heldOut`. Fix shape: write
-four to six tasks before looking at any candidate's answers, keep them in a `--tasks` file run in
-their own folder once, at the adoption decision; adding them to `TASKS` would make every 24-task run
-folder refuse to resume.
+each of those runs says (`tasks-report` now splits both the layout-rule table and the `skim`/`full`
+point-coverage summary by `heldOut`). The four
+held-out series tasks were written after `series-copy`, and before it answered any of them. Fix
+shape for a later variant: write four to six tasks before looking at any candidate's answers, keep
+them in a `--tasks` file run in their own folder once, as the guard before a live trial
+(`bench/README.md`, Adopting a guide). A task added to `TASKS` makes every run folder begun before
+it refuse to resume.
 
 ## unreported-outcomes
 
@@ -369,8 +401,8 @@ run's hashed asking code, so the comment changes with the next change made there
 
 A label short form only names what its long form holds ("What the note says.", "Install
 details."). Live replies put them on links that hide several sections or a list, most of them in
-one session whose replies relay another session's work. Measured on 2026-10-20 by replaying requests recorded
-in live sessions (Opus 5.5 at xhigh effort, Claude Code 2.1.301 to 2.1.304, `LABELS` judged by Sonnet
+one session whose replies relay another session's work. Measured on 2026-10-20 by sending requests
+recorded in live sessions again (Opus 5.5 at xhigh effort, Claude Code 2.1.301 to 2.1.304, `LABELS` judged by Sonnet
 and again by Opus), no change moved them:
 
 - `sections-gist` and `sections-within`: links on sections judged labels 9 of 13 and 10 of 16,
@@ -384,57 +416,224 @@ and again by Opus), no change moved them:
 
 The 24 tasks rarely produce such a link (3 in 216 replies), and rewriting finished replies does not
 either (9 in 22 replies, with the longest replies refused by the safety filter), so a restart needs
-the replay harness, which is not in the repo. Before relying on it:
+recorded requests sent again (`bench/resend.ts`). Before relying on it:
 
 - Claude Code 2.1.304 refuses a `--settings` file over 2 MiB, and the rebuilt request travels in
-  one as `CLAUDE_CODE_EXTRA_BODY`, so a larger request cannot be replayed this way.
-- A request late in a turn is replayed with everything Claude did earlier in the turn kept as it
-  was, so a replay measures one edited request, not what shipping the change would do.
-- Every guide line tried roughly doubled tool requests in replays (10 to 18 and 21 of 36; 13 to 29
-  and 26 of 63); changes to the note did not (9 to 13 of 60). Replay a neutral line first, to see
-  whether any edit to the system prompt does it.
+  one as `CLAUDE_CODE_EXTRA_BODY`, so a larger request cannot be sent again this way.
+- A request late in a turn is sent again with everything Claude did earlier in the turn kept as it
+  was, so it measures one edited request, not what shipping the change would do.
+- Every guide line tried roughly doubled tool requests when sent again (10 to 18 and 21 of 36; 13
+  to 29 and 26 of 63); changes to the note did not (9 to 13 of 60). Send a neutral line first, to
+  see whether any edit to the system prompt does it.
+
+Measured on 2026-11-11 where none of the six aimed: links over one paragraph, whose short form is
+often the paragraph's opening line, a heading, a count or a sentence that announces what follows.
+The corpus was 26 live replies that had held such a label, every stretch opened and the text
+rewritten twice by each guide (Opus 5.5 at xhigh effort, Claude Code 2.1.322, `LABELS` judged by
+Sonnet). Links judged labels, the closing block's link left out:
+
+- `g0`: 58 of 329 in one run and 61 of 329 in a second.
+- `lead-in-outside`: 46 of 403.
+- `series-gist`: 22 of 291, and it broke `keeps-short-words` in 6 of 45 rewrites, against 2 of 50.
+- `series-copy`, the same line with `copy-then-add`'s: 34 of 417, and `keeps-short-words` broke in
+  6 of 52 rewrites, against 5 of 52. The closed reply held 26% of the words, against 16%, and
+  carried 80% of each reply's top three points, against 70%.
+
+`series-copy` then passed the 24 tasks as a guard: nothing happened only under it in 2 of 3 repeats
+of a task. There its closed replies were no longer than `g0`'s (3,892 words against 3,883 over 72
+answers). Not known: what it does in live sessions, where the writer has not seen the finished
+reply.
+
+Measured the same day on answers written from scratch: the twelve series tasks in `bench/tasks.ts`
+and the rule `series-in-view` (Opus 5.5 and Sonnet 5.5 at xhigh effort, Claude Code 2.1.322; a part
+the closed reply named in words the rule did not look for was overridden, 19 times in 384 answers).
+
+- All twelve tasks, 36 answers a guide: Opus broke the rule in 10 under `g0` and 9 under
+  `series-copy`; Sonnet in 12 and 6. Under `series-copy` Opus still wrote short forms that count
+  the parts or name the remainder ("two bug fixes", "plus three bug fixes", "the rest").
+- `series-named` adds to the series line that a count of the parts, a word for what remains and a
+  sentence that only announces them are not short forms. On the four held-out tasks, 24 answers a
+  guide: Opus broke the rule in 7 under `g0`, 7 under `series-copy` and 0 under `series-named`;
+  Sonnet in 7, 3 and 4.
+- Under both variants an opened answer left out one or two more of a task's lesser points than
+  under `g0`, and a line against that (`series-kept`) did not change it for Sonnet.
+- Fable 5.2 on all twelve, 48 answers a guide: it broke the rule in 15 under `g0` and 5 under
+  `series-named`, and its first reading missed 45 of the tasks' must-know points against 16.
+  Opened, its answers left out 4 points against 1.
+- `series-named` passed the 24 older tasks as a guard, with one case set aside: a list item of 13
+  words written out whole, where `items-stay-visible` asks for a stretch on every item.
+
+On rewrites of 60 more live replies, not chosen for holding a label, `series-copy` under Opus 5.5
+took links judged labels from 68 of 599 to 51 of 737 and the top three points a closed reply
+carries from 67% to 76%, and broke `keeps-short-words` in 6 of 120 rewrites against 2 of 119. All
+of the fall in labels was in the 17 replies whose live version held one. Sonnet 5.5 could not be
+read as a writer there (`refusal-stop-says-so`).
+
+`series-named` on the same 60 replies, in a run of its own: labels from 60 of 639 to 35 of 749,
+the top three points from 69% to 79%, the closed reply from 20% of the words to 29%, and
+`keeps-short-words` broken in 8 of 120 rewrites against 3 of 120. The fall in labels was this time
+in the 43 replies whose live version held none.
+
+Every stretch `keeps-short-words` flagged in those two runs of 60 replies was then read. In 17 of
+the 19 flagged rewrites no word was replaced: the long form held a word of the short form inside a
+longer piece, a link's last word joined to its target (`[forum thread](https://…)`) or a file's
+name at the end of its path, and the plugin, which matched whole pieces, drew that word again
+instead of keeping it. Both guides did it, the variants more often, since they put the parts of a
+series, often links and files, into the short form. `hooks/grow.ts` now takes a link as one piece
+that holds its label's words, and a path as holding the file's name it ends in, and with that
+matching the two runs count 0 and 0 rewrites under `g0` and 1 each under the variants. The two
+tests were written down before the runs with the older matching, under which both variants failed
+"rewording no worse". Counts of `keeps-short-words` from before 2026-11-11, here and under
+`closing-gist-kept`, were taken with the older matching and were not taken again.
+
+Fable 5.2 wrote the same rewrites under `g0` and `series-named` for 42 of the 60 replies, once
+each, before the run was stopped at a usage limit set beforehand. Under `g0` it wrote too few
+labels for the label test to be read: 7 of 114 links, where the test needs 25, against 4 of 179
+under `series-named`. The top three points a closed reply carries went from 68% to 80% and the
+closed reply from 15% of the words to 27%. `keeps-short-words` broke in 1 of 42 rewrites under
+each guide with the older matching, and in none with the newer.
+
+One guide differed between two runs of the same tasks by about as much as two guides did within
+one, and the breaches sat in a few tasks, so twenty-four answers a guide settle only a large
+difference.
+
+`series-short` says the two bullets `series-named` adds in 54 words where it takes 114, with the
+same example. Measured on 2026-11-16 (Opus 5.5 at xhigh effort, Claude Code 2.1.326, three answers
+a task): on the twelve series tasks `g0` broke `series-in-view` in 14 of 36 answers,
+`series-named` in 2 and `series-short` in 6; the same two guides with the closing bullet of
+`closing-gist-kept` reworded, in 4 and 3. Over 41 tasks a link was judged a label in 13 of 123
+answers under `g0`, 5 under `series-named` and 3 under `series-short`. Its closed answers were
+longer: 72 words an answer, against 62 under `series-named` and 60 under `g0`. Not run under
+Fable 5.2.
+
+`series-named` then went to a trial in live sessions and replaced the plugin's guide. From
+2026-11-12 half of one reader's sessions on two machines, picked by session id, carried it in place
+of the guide (Claude Code 2.1.322 to 2.1.332). The rule was written down before the first session:
+one read, once both guides had 55 sessions with a counted link under one model; adopt if the whole
+interval of the label rate's difference lies below zero and no other rate's whole interval lies
+above it. Read on 2026-11-25, with Sonnet 5.5 judging each link in view, a closing block's left
+out, and each interval taken over sessions:
+
+| | Opus 5.5, guide then `series-named` | Fable 5.2 |
+|---|---|---|
+| sessions with a counted link | 77 and 73 | 14 and 21 |
+| a link in view is a label | 196 of 1,761 (11%) and 63 of 2,275 (3%): -8 points (-15 to -4) | 61 of 570 (11%) and 8 of 811 (1%): -10 (-17 to -4) |
+| a link hides several sections or a list, by reply | 25% and 13%: -12 (-21 to +1) | 18% and 1%: -17 (-34 to -7) |
+| a long reply holds no stretch | 22% and 13%: -9 (-21 to +3) | 0 of 164 and 2 of 256: +1 (0 to +3) |
+| `keeps-short-words`, a closing block's stretch left out | 36% and 50%: +14 (-5 to +29) | 10% and 14%: +3 (-9 to +13) |
+| words with every stretch closed, of words with every one open | 56% and 49% | 15% and 34% |
+
+Sonnet 5.5 had 5 and 2 such sessions, too few to read. What the read leaves open: under Opus a
+long form dropped a word of its short form in more replies, a closing block's stretch aside, by an
+interval that still holds zero. The place of `keeps-short-words` in the rule was changed during the
+trial, after a look at its rates, to leave a closing block's stretch out. The reader knew the trial
+was on, and the judge is a model.
+
+Those stretches were then read, on one machine's Opus replies: 368 with a stretch under the earlier
+guide and 524 under `series-named`. The rise is in short forms that name a series, which
+`series-named` asks for. Stretches that drop a word and have a series for a short form (a
+semicolon, or two commas) went from 55 to 263; the others from 242 to 303, fewer a reply than
+before. In 72% of such stretches under `series-named` the long form opens with the short form's
+own first three words, against 50% under the earlier guide. In a sample read, it then puts the
+thing itself where the short form had a word that summed it up; an invented example of the kind:
+"two tests and the docs" becomes the tests' file names and the section of the docs. In 14% and 10%
+every word is still in the long form, in another order or with a connective gone where a clause
+became a sentence of its own. Three sessions hold 239 of the 566 such stretches under
+`series-named`, and by session the two guides are close: 46 of 63 sessions with one, against 42 of
+65. Not tried: a line that keeps a part's summing word in the long form.
+
+The table was counted at commit `effa0b7`. From the commit that took the lines up, `bench/live.ts`
+calls the trial's `series-named` sessions `shipped` and the sessions under the earlier guide
+`unnamed`, unless that guide's text is given with `--guide`.
 
 ## closing-gist-kept
 
-In 24 of 35 replies written under the shipped guide (replays of live requests, Opus 5.5, Claude
-Code 2.1.304), the reply's last stretch breaks keeps-short-words: its short form, such as "Status:
-Haiku run still going; /observe in a real session is next.", is not in the status block it opens.
+In 24 of 35 replies written under the shipped guide (live requests sent again, Opus 5.5, Claude
+Code 2.1.304), the reply's last stretch breaks keeps-short-words: its short form is not in the status block it
+opens.
 The guide asks for that short form to be "a one-line gist of the block" and for every long form to
-keep its short form's words. Not known: why the words go missing, and what the reader sees when
-such a stretch opens.
+keep its short form's words. Not known: what the reader sees when such a stretch opens.
 
-## managed-setup-limit
+Measured on 2026-11-16 (Opus 5.5 and Fable 5.2 at xhigh effort; live sessions on Claude Code
+2.1.322 to 2.1.325, tasks and requests sent again on 2.1.326, counted with the newer matching).
+"The shipped guide", `g0` and `series-named` here and above are the guides as they were that day;
+the plugin's guide has since taken up `series-named`'s lines (`label-short-forms`):
 
-As of Claude Code 2.1.299 to 2.1.303, the built-in plugin `cc-plugin-sec-default` goes before every
-other plugin when the machine has managed settings or a managed MCP server file, or the account is
-on a Team or Enterprise plan, and skips the `prompt.compose` and `classic.*` hooks of plugins a
-person installed. cc-stretch adds its guide in `prompt.compose`, so Claude never writes a stretch
-there. A debug log in [#3](https://github.com/pro-vi/cc-stretch/issues/3) shows `prompt.compose
-bypassed by cc-plugin-sec-default (tier user)`, and `claude plugin validate .` warns that "only a
-plugin the organization lists in managed settings runs them". The README's Limits does not say so,
-and #3 has no reply naming the cause. Sending the guide another way, such as in the per-prompt note,
-would get around a security control on purpose, so it is not the fix.
+- The words go missing where the gist is a new sentence and the long form is the block alone. Two
+  other forms keep them: the long form begins with the gist's own line, or the gist is built from
+  the block's rows.
+- The form is a session's habit. Of 32 live sessions with a closing block in a stretch, 29 kept one
+  form from first reply to last, and the 10 that began with the gist's own line never dropped a
+  word. Counted by session, the dropped gist is in 3 of 8 Opus sessions under the shipped guide
+  and 3 of 6 under `series-named`; in 0 of 8 and 4 of 10 Fable sessions.
+- Answers written from scratch do not show it: 0 of 126 on seven tasks that ask for a closing
+  block, six of them with a block of several rows. Rewrites of live replies do not either. Recorded
+  requests sent again do: at six session starts that dropped a word live, 8 of 9 closing
+  stretches did under the guide the session ran on.
+- `closing-gist-first` rewords the bullet: "Make a required closing block the last stretch: short
+  form, a one-line gist; long form, that exact line followed by the unchanged block." On the seven
+  tasks the closing stretch then began with the gist's line in 21 of 21 answers under each of three
+  guides and both models, against 1 of 21 (Opus) and 0 of 21 (Fable) without it. At 16 session
+  starts sent again, 18 of 20 closing stretches began with it and 2 dropped a word, against 7 and 12
+  of 28 without it.
+- One cost, on `g0` under Fable: the gist became a count ("two fixes done, three items open"),
+  and a task's first reading lost two of its points in most repeats. Under `series-named`'s series
+  bullet, which refuses a count for a short form, it did not.
+- The guide did not decide it in requests sent again: a start that dropped a word live did so under either
+  guide (6 of 15 closing stretches under `g0`, 6 of 13 under `series-named`).
+- A request sent again under a changed guide asked for a tool in 49 of 94, against 9 of 32 under the session's
+  own, so the counts under a changed guide rest on fewer replies.
 
-As of Claude Code 2.1.309 the setup also tells the session and Claude, once per session, for each
-cc-stretch hook it skips: `prompt.compose` and `classic.MessageDisplay`. The settings
-`systemPromptGuide` and `filterWhileStreaming`, each off, leave its hook unregistered, so a
-cc-stretch output style on such a setup runs with nothing skipped.
+Measured on 2026-11-25 (Fable 5.2 at xhigh effort, Claude Code 2.1.332), in sessions that had
+settled into dropping the gist's words: six requests behind such replies, from four sessions, all
+under the guide with `series-named`'s lines, sent again twice under that guide and twice
+with the bullet reworded (`bench/resend.ts`). 14 of the 24 asked for a tool. Of the replies, the
+closing stretch dropped a word in 4 of 6 under the session's own guide and in 1 of 4 under the
+reworded bullet, where 2 began with the gist's line. One request's two replies under its own guide
+kept the words with no bullet, so a session's form is a habit and not fixed.
+
+Not known: what the reworded bullet does in live sessions, which takes a trial. Ten replies settle
+nothing about a session already under way.
 
 ## desktop-first-request
 
 A report in [#3](https://github.com/pro-vi/cc-stretch/issues/3) guesses that the desktop app gets
-no guide because it has not connected by the first request. As of Claude Code 2.1.303, the guide
-hook sees the terminal and any remote app that has announced itself, and the desktop app announces
-itself with a `ui_attach` message; whether that arrives before the first request is not checked. In
-one desktop-app session on 2.1.295, all three long replies had stretches. A Team or Enterprise
-account would explain the report as well (`managed-setup-limit`).
+no guide because it has not connected by the first request. Checked on Claude Code 2.1.322 in a
+`claude -p` session fed stream-json, which the report says is how the desktop app runs Claude Code,
+with a `ui_attach` sent as a control request:
+
+- The system prompt is composed again for every prompt, before `prompt.submit`.
+- With no client attached it holds no guide, whatever `CLAUDE_CODE_ENTRYPOINT` says.
+- A client attached before the first prompt gets the guide in the first request. One attached after
+  it gets the guide from the next prompt on.
+
+So there, at worst, the first reply comes without stretches. Not checked: when the desktop app
+sends its `ui_attach`; the app at 4.4212.0 holds code that sends one. In one desktop-app session on
+2.1.295, all three long replies had stretches. A Team or Enterprise account would explain the
+report as well (README, Limits).
 
 ## long-session-drift
 
 A report in [#3](https://github.com/pro-vi/cc-stretch/issues/3) says that deep in a long session
-Claude stops writing stretches, from one or two runs per setup. The guide and the per-prompt note
-are unchanged since, and the note says nothing after a reply with no stretches. The 24 tasks each
-ask one fresh question, so they cannot show it.
+Claude stops writing stretches, from one or two runs per setup, and proposes a reminder beside the
+prompt after a reply with none. `bench/depth.ts` counts it from transcripts. On 667 transcripts of
+mine (Claude Code 2.1.300 to 2.1.322, nearly all Opus 5.5):
+
+- 1,137 of 1,171 long replies whose request carried the guide hold a stretch (97%): 92 of 92 under
+  100k context tokens, 319 of 342 at 400k and over (93%).
+- After a plain long reply, the next long one holds a stretch 18 times of 26.
+- 5 of 2,832 long replies whose request carried no guide hold one. Those are sessions run headless
+  or without the plugin; a count that does not read the request takes them for sessions where
+  Claude stopped.
+
+So no reminder is added. Not checked: a terse output style, which the report's sessions may have
+used; the guide bullet it proposes names one.
+
+Refreshed in `bench/REPORT.md` §5 across 1,787 working transcripts (335 recorded test/demo
+transcripts excluded, measuring rendered `full` words >= 150): 92% stretched overall when guided
+(3,752 of 4,074), dipping from 95% to 81% paired within-session at 400k+ context tokens (32
+sessions), and 79% after a stretched long reply against 65% after a plain long reply paired within
+57 sessions.
 
 ## copy-on-select
 
@@ -452,9 +651,65 @@ the live check runs on macOS, so neither the choice nor the command has run on W
 
 ## desktop-before-2.1.300
 
-cc-stretch hooks `prompt.change`, which Claude Code has from 2.1.300. As of Claude Code 2.1.295 a
-module that names an event the engine lacks is refused whole, so an earlier Claude Code refuses
-cc-stretch ([#17](https://github.com/pro-vi/cc-stretch/issues/17)), and a desktop app that bundles
-one shows the `{{short|long}}` markup as raw text. Loading there again means hooking `prompt.*`,
-which a setup with managed settings on Claude Code 2.1.309 reports as three more skipped hooks
-(`managed-setup-limit`).
+From 0.5.3 the hooks module loads in Claude Code 2.1.293 and 2.1.295, checked with `claude -p`
+([#17](https://github.com/pro-vi/cc-stretch/issues/17)). Whether the desktop app with such a
+version then shows stretches is not checked; `desktop-first-request` holds one reason it might not.
+Superseded in 0.7.0: hooking `prompt.change` by exact name raises the minimum Claude Code version to
+2.1.300+.
+
+## live-checks-theme
+
+The checks in `film/e2e/` start each session under the person's own theme setting and compare
+colours with fixed values. `SOFT` in `film/e2e/tinted.mjs` holds the dark palette's, so since opened
+words take the theme's own colours under a setting that names no palette, its step that opens a
+stretch fails under `auto`. `LINK_FG` in `film/e2e/live.mjs` is `rgb(153,204,255)`, which Claude Code
+2.1.322 draws for `suggestion` under `dark-daltonized`; under `dark` it draws `rgb(177,185,249)`. Fix
+shape: add one `theme` to the `--settings` JSON `live.mjs` starts every session with, and write each
+expected colour for that theme.
+
+## marks-while-growing
+
+A long form's words arrive a few at a time, so a frame can hold half of a pair of marks. Each case
+below was seen in the frames `grow` and `layout` give for it, not in a take.
+
+- A code span whose closing backtick has not arrived draws its opening backtick: `npm run test`
+  shows a backtick before `npm` until `test` arrives.
+- In arriving text, `inline` in `hooks/layout.ts` hides an opening `*` or `_` that has met no closing
+  mark and draws the arriving text after it italic, so `_two words_` grows without its marks. An
+  unpaired mark in the long form pays for it: in `Short, with a lone _id per run.` the `_` is hidden
+  and `id per` is italic until the last frame, where the `_` appears and the words after it move a
+  cell.
+- A closing mark that arrives before its opening one is drawn: the words before the first anchor
+  arrive last word first, so `Run _the whole test_ now.` grown from `now.` shows `test_` until
+  `_the` arrives.
+- Fix shape: `grow` in `hooks/grow.ts` pairs the marks on the whole long form and shows each word in
+  the style it has there. `asArriving` in `hooks/layout.ts` then goes.
+
+## unpaired-bold
+
+`inline` in `hooks/layout.ts` toggles bold at every `**`, closed or not, so a `**` with no partner
+(`**kwargs`, `2 ** 3`, `**/*.ts`) is not drawn and the rest of its line is bold. Italics were read
+the same way until they were made to wait for their closing mark
+([#23](https://github.com/pro-vi/cc-stretch/issues/23)). Bold was left alone because a
+`**bold phrase**` whose last word has yet to arrive in a growing stretch would otherwise show its
+`**`; the fix for `marks-while-growing` removes that reason.
+
+## pi-ctrl-t-demoted-copy
+
+In `@earendil-works/pi-coding-agent` 0.87.1, when a stretched reply renders owned at width `W` and a
+later turn repeats the exact same trimmed text unowned (demoting the text), pressing `Ctrl+T`
+(`AssistantMessageComponent.setHideThinkingBlock`) rebuilds the native `Markdown` child immediately
+without resizing or invalidating sibling `CustomEntryComponent` instances. Until the next resize or
+invalidation, the earlier turn briefly renders twice plain (three visible copies across two turns);
+resizing restores two. Revisit if Pi adds an entry/message ID to `registerMarkdownTransformer` or an
+invalidation hook for thinking-visibility toggles.
+
+## copy-or-start-trial
+
+The `copy-or-start` variant in `bench/guides.ts` (replacing the `copy-then-add` bullet with a hybrid
+that allows inline growth on phrases while starting multi-sentence and closing-block expansions with
+the exact short form) cut `keeps-short-words` breaks from 6/12 to 2/12 (+10% skim must-know points)
+on 12 synthetic tasks (`bench/ab.ts`, 1 repeat, Opus 5.5 on Claude Code 2.1.339), while nudging
+judged labels from 0/22 (0%) to 2/26 (8%) on 6 paired deep mid-session replays (`bench/resend.ts
+--no-tools`). Kept separate from 0.7.0 pending a `trialGuide` live split across 30+ sessions per
+guide.

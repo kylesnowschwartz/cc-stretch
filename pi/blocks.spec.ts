@@ -3,7 +3,7 @@
 
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { blocksOf, drawBlock, drawPlain, hasOpenable, isOpenableBlock, noteOf, ReplyState } from './blocks.ts'
+import { blocksOf, drawBlock, drawBlockPlain, drawPlain, endsInTable, hasOpenable, isOpenableBlock, noteOf, ReplyState } from './blocks.ts'
 
 const REPLY = [
   'The cache keeps each response for 10 minutes.',
@@ -38,7 +38,7 @@ test('a closed block shows its short form between two openers', () => {
   assert.equal(drawBlock(blocksOf('{{Entries expire.|Entries expire. A deploy clears them.}}')[0]!, false), '» Entries expire. »')
 })
 
-test('a section under a header has its first mark before the header\'s title', () => {
+test("a section under a header has its first mark before the header's title", () => {
   const block = blocksOf(REPLY)[2]!
 
   assert.equal(drawBlock(block, false), '## » When entries expire\n\nEntries expire after 10 minutes. »')
@@ -56,10 +56,65 @@ test('an open block shows its long form between two closers', () => {
   assert.equal(drawBlock(blocksOf('{{Entries expire.|Entries expire. A deploy clears them.}}')[0]!, true), '« Entries expire. A deploy clears them. «')
 })
 
+test('drawBlockPlain renders a block fully open with no stretch marks', () => {
+  const block = blocksOf(REPLY)[2]!
+  assert.equal(drawBlockPlain(block), '## When entries expire\n\nEntries expire after 10 minutes. A deploy clears them.')
+})
+
 test('the closer stands apart from a long form that ends in a code fence', () => {
   const open = drawBlock(blocksOf(REPLY)[1]!, true)
 
   assert.ok(open.endsWith('```\n\n«'), open)
+})
+
+test('the closer stands apart from a long form that ends in a GFM table with or without outer pipes', () => {
+  const withoutTrailing = '{{One result.|One result.\n\n| Metric | Value |\n| --- | --- |\n| Reproductions | 2}}'
+  const withTrailing = '{{One result.|One result.\n\n| Metric | Value |\n| --- | --- |\n| Reproductions | 2 |}}'
+  const pipeLessOuter = '{{One result.|One result.\n\nMetric | Value\n--- | ---\nReproductions | 2}}'
+  const inlineCodePipe = '{{One result.|Run `a | b`.}}'
+
+  assert.ok(drawBlock(blocksOf(withoutTrailing)[0]!, true).endsWith('| Reproductions | 2\n\n«'))
+  assert.ok(drawBlock(blocksOf(withTrailing)[0]!, true).endsWith('| Reproductions | 2 |\n\n«'))
+  assert.ok(drawBlock(blocksOf(pipeLessOuter)[0]!, true).endsWith('Reproductions | 2\n\n«'))
+  assert.equal(drawBlock(blocksOf(inlineCodePipe)[0]!, true), '« Run `a | b`. «')
+})
+
+test('endsInTable handles GFM variants and rejects interrupted or non-table trailing lines', () => {
+  const positives = [
+    '> | a | b |\n> | --- | --- |\n> | 1 | 2 |',
+    '> a | b\n> --- | ---\n> 1 | 2',
+    'a | b\n- | -\n1 | 2',
+    'a | b\n-- | --\n1 | 2',
+    'a | b\n--- | ---',
+    'a |\n--- |\n1 |',
+    '| a\n| ---\n| 1',
+    'a | b\n--- | ---\nc\\\\|d',
+    'a\\\\|b\n--- | ---\n1 | 2',
+    'a | b\n--- | ---\n1 | 2\nplain',
+    'a | b\n--- | ---\n1 \\| 2',
+  ]
+  for (const sample of positives) {
+    assert.equal(endsInTable(sample), true, `expected table: ${JSON.stringify(sample)}`)
+    const open = drawBlock(blocksOf(`{{Summary.|${sample}}}`)[0]!, true)
+    assert.ok(open.startsWith('«\n\n'), `expected separated opener for ${JSON.stringify(sample)}: ${JSON.stringify(open)}`)
+    assert.ok(open.endsWith('\n\n«'), `expected separated closer for ${JSON.stringify(sample)}: ${JSON.stringify(open)}`)
+  }
+
+  const negatives = [
+    'a | b\n--- | ---\n# x | y',
+    'a | b\n--- | ---\n- x | y',
+    'a | b\n--- | ---\n> quote | bar',
+    'a | b\n--- | ---\n---',
+    '```\na | b\n--- | ---\nx | y',
+    '--- | ---\n1 | 2',
+    '| just a pipe',
+    'a \\| b\n--- | ---\n1 | 2',
+    'a | b\n--- | --- | ---\n1 | 2',
+    'a\n---',
+  ]
+  for (const sample of negatives) {
+    assert.equal(endsInTable(sample), false, `expected non-table: ${JSON.stringify(sample)}`)
+  }
 })
 
 test('the first closer stands apart from a long form that starts with a list or a code fence', () => {

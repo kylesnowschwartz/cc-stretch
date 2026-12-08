@@ -9,10 +9,12 @@ import { execFile, execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { promisify } from 'node:util';
-import { firstCarriedRow, lettersOn, linksOn, parseScreen, plainRows, pressablesOn, turnsDone } from './screen.mjs';
+import { firstCarriedRow, highlightedOn, lettersOn, linksOn, parseScreen, plainRows, pressablesOn, turnsDone } from './screen.mjs';
 
 const run = promisify(execFile);
 export const REPO = new URL('..', import.meta.url).pathname.replace(/\/$/, '');
+/** Where Claude Code keeps the person's settings and transcripts: the folder CLAUDE_CONFIG_DIR names, else ~/.claude. */
+export const CONFIG_DIR = process.env.CLAUDE_CONFIG_DIR ?? `${homedir()}/.claude`;
 export const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 const wez = (...args) => execFileSync('wezterm', ['cli', ...args], { encoding: 'utf8' }).trim();
 
@@ -26,7 +28,7 @@ export const ALT_DOWN = '\x1b[1;3B', ALT_UP = '\x1b[1;3A';
  * Code 2.1.302) is its only change; any other change is left and named.
  */
 export function keepSettings() {
-	const kept = [`${homedir()}/.claude/settings.json`, `${REPO}/.claude/settings.json`, `${REPO}/.claude/settings.local.json`].map((file) => [file, existsSync(file) ? readFileSync(file) : null]);
+	const kept = [`${CONFIG_DIR}/settings.json`, `${REPO}/.claude/settings.json`, `${REPO}/.claude/settings.local.json`].map((file) => [file, existsSync(file) ? readFileSync(file) : null]);
 	return () => {
 		for (const [file, before] of kept) {
 			if (!existsSync(file)) continue;
@@ -91,7 +93,8 @@ export function openPane({ cols, rows, command, t0, frames = [], debugFile }) {
 	const send = (keys) => wez('send-text', '--pane-id', pane, '--no-paste', keys);
 	// As of Claude Code 2.1.302 a session reads the pointer in cells, counted from 1, until its debug log
 	// says it reads pixels; a pixel is sent at the cell's middle, from the pane's size. Without a log
-	// the session is taken to read pixels, as it does once a reply holding a stretch is drawn.
+	// the session is taken to read pixels, as it does once a reply holding a stretch is drawn, unless
+	// the click says it is made before that (`inCells`, in mouse below).
 	const isPixels = () => {
 		if (debugFile === undefined) return true;
 		try {
@@ -119,9 +122,9 @@ export function openPane({ cols, rows, command, t0, frames = [], debugFile }) {
 		/** The screen as last recorded, escapes and all. */
 		last: () => last,
 		send,
-		/** Sends a mouse report for `button` over a cell, a release when `isUp`; returns whether it was in pixels. */
-		mouse(button, row, col, isUp = false) {
-			const pixels = isPixels();
+		/** Sends a mouse report for `button` over a cell, a release when `isUp`, as a cell when `inCells` whatever the session's log says; returns whether it was in pixels. */
+		mouse(button, row, col, isUp = false, inCells = false) {
+			const pixels = !inCells && isPixels();
 			const [x, y] = pixels ? [Math.round((col + 0.5) * size.pixel_width / size.cols), Math.round((row + 0.5) * size.pixel_height / size.rows)] : [col + 1, row + 1];
 			send(`\x1b[<${button};${x};${y}${isUp ? 'm' : 'M'}`);
 			return pixels;
@@ -137,20 +140,23 @@ export function openPane({ cols, rows, command, t0, frames = [], debugFile }) {
 }
 
 /**
- * Starts a session with this repo's plugin and begins recording. `append` is added to the
- * system prompt, to keep a demo session to the feature. The pane is `cols` × `rows` cells, saved in
+ * Starts a session with the plugin in this repo, or in the folder `plugin` names, such as a copy of
+ * an earlier release, and begins recording. When `plugin` is null the session loads no plugin from a
+ * folder, and as of Claude Code 2.1.332 runs without the plugin as long as `sources` leaves out the
+ * settings that turn on an installed copy. `append` is added to the system prompt, to keep a demo
+ * session to the feature. The pane is `cols` × `rows` cells, saved in
  * the marks as `size` for film/kit.js to draw; a smaller pane draws larger text in the film. The
  * session reads the project's and local settings only, unless `sources` names others: a take that
  * saves a plugin setting needs `user`, where as of Claude Code 2.1.302 the setting is written. Such a
  * take writes the person's own settings, so they are kept at the start and put back by finish().
  */
-export async function startTake({ out, append, cols = 100, rows = 30, sources = 'project,local' }) {
+export async function startTake({ out, append, cols = 100, rows = 30, sources = 'project,local', plugin = REPO }) {
 	const putSettingsBack = sources.split(',').includes('user') ? keepSettings() : () => {};
 	mkdirSync(out, { recursive: true });
 	const pane = openPane({
 		cols, rows,
 		command: ['env', '-u', 'CLAUDE_CODE_CHILD_SESSION', 'CLAUDE_CODE_NO_FLICKER=1',
-			claudePath(), '--plugin-dir', REPO, '--setting-sources', sources, '--model', 'opus', '--append-system-prompt', append],
+			claudePath(), ...(plugin === null ? [] : ['--plugin-dir', plugin]), '--setting-sources', sources, '--model', 'opus', '--append-system-prompt', append],
 	});
 	const { frames, send } = pane;
 	const now = () => (Date.now() - pane.t0) / 1000;
@@ -196,13 +202,18 @@ export async function startTake({ out, append, cols = 100, rows = 30, sources = 
 		}
 	}
 
-	/** Clicks the middle of a phrase, as a mouse would: press and release over its middle cell. */
-	async function click(name, found) {
+	/**
+	 * Clicks the middle of a phrase, as a mouse would: press and release over its middle cell. A take
+	 * runs without a debug log, whose banner Claude Code 2.1.332 draws at the top of the session, so
+	 * nothing says which unit its session reads: a click made before the session has drawn a reply
+	 * that holds a stretch says `inCells`.
+	 */
+	async function click(name, found, inCells = false) {
 		const row = found.row, col = Math.floor((found.col + found.end) / 2);
 		mark(name, { row, col, link: found.link });
-		pane.mouse(0, row, col);
+		pane.mouse(0, row, col, false, inCells);
 		await sleep(70);
-		pane.mouse(0, row, col, true);
+		pane.mouse(0, row, col, true, inCells);
 	}
 
 	/** Presses `keys` and marks it as `name`, with the letters the press put on screen once it settles. */
@@ -257,6 +268,6 @@ export async function startTake({ out, append, cols = 100, rows = 30, sources = 
 
 	return {
 		mark, type, click, press, settle, still, ready, ask, finish, text, screen, send, waitFor,
-		links: (pattern) => linksOn(screen(), pattern), pressables: () => pressablesOn(screen()),
+		links: (pattern) => linksOn(screen(), pattern), pressables: () => pressablesOn(screen()), highlighted: () => highlightedOn(screen()),
 	};
 }

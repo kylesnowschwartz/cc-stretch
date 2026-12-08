@@ -2,7 +2,7 @@
 // runs, wrapped to the region's width, so a press can be matched to the phrase under it. Claude
 // Code draws every paragraph without a stretch with its own markdown.
 
-import { closesFence, codeSpan, drawnAs, isLinkable, isRule, openingFence, stretches } from './parse'
+import { closeAfter, closesFence, codeSpan, drawnAs, isLinkable, isRule, KEY_SEPARATOR, openingFence, stretches } from './parse'
 import type { Segment, Stretch } from './parse'
 
 /** What a press on a pressable phrase does to its stretch. */
@@ -21,8 +21,8 @@ export type Run = {
    * The stretch a press acts on, and how. `isLeadIn` marks lead-in words: the words written just before
    * a link with no words of its own, and the punctuation glued after an empty short form, which a press
    * opens too. They stay a run apart from the link, so rows break where they would without it.
-   * `isFold` marks the arrow before a section stretch, which a press acts on as on the stretch and
-   * which takes none of the look of a pressable phrase.
+   * `isFold` marks the arrow before a whole-paragraph stretch, which a press acts on as on the stretch
+   * and which takes none of the look of a pressable phrase.
    */
   link?: { action: Action; key: string; isLeadIn?: true; isFold?: true }
   /** Where a markdown link or a bare URL goes, drawn as a hyperlink. */
@@ -36,23 +36,37 @@ export type Continuation = { join: string; lead: number }
 
 // The rows a line wrapped onto, so a copy of several rows gives back the line as written.
 const continuations = new WeakMap<Row, Continuation>()
+// Synthetic fold-gutter cell width prepended to rows of a framed first block, kept outside selection/copy.
+const gutterLeads = new WeakMap<Row, number>()
 
 /** How `row` continues the row before it, if a line wrapped onto it. */
 export function continuationOf(row: Row): Continuation | undefined {
   return continuations.get(row)
 }
 
-// Noncharacters frame a pressable phrase or a tinted word in composed text: Unicode keeps them for a
-// program's own use, where the Private Use Area holds icons such as Nerd Font's. A start mark with no
-// separator after it is read as a character, so a stray one still lets its line be laid out.
+/** Synthetic fold-gutter width at the start of `row` (`0` when not framed by a fold gutter). */
+export function gutterOf(row: Row): number {
+  return gutterLeads.get(row) ?? 0
+}
+
+// Noncharacters frame a pressable phrase, a tinted word or an arriving word in composed text: Unicode
+// keeps them for a program's own use, where the Private Use Area holds icons such as Nerd Font's. A
+// start mark with no separator after it is read as a character, so a stray one still lets its line
+// be laid out.
 const START = '\ufdd0'
 const SEP = '\ufdd1'
 const END = '\ufdd2'
 const PHRASE_MARK = /[\ufdd0-\ufdd2]/
+/** What a pressable phrase puts before its label: its start mark with the action and key it carries. */
+const PHRASE_OPEN = `${START}[^${SEP}]*${SEP}[^${SEP}]*${SEP}`
+/** What a pressable phrase adds around its label, none of it drawn: what it puts before it, and its end. For `replace`. */
+const PHRASE_FRAME = new RegExp(`${PHRASE_OPEN}|${END}`, 'g')
+/** What a pressable phrase puts before its label, where a search is told to look (`lastIndex`). */
+const PHRASE_OPEN_AT = new RegExp(PHRASE_OPEN, 'y')
 const TINT = '\ufdd3'
 const TINT_END = '\ufdd4'
-// Before a tint's colour, it marks the words as drawn dim in that colour.
-const DIM_TINT = '\ufdd5'
+const ARRIVING = '\ufdd5'
+const ARRIVING_END = '\ufdd6'
 
 // A mark drawn on the letter before it, or a character no terminal draws, takes no cell.
 const ZERO_WIDTH = /[\p{Mn}\p{Me}\p{Default_Ignorable_Code_Point}]/u
@@ -79,12 +93,41 @@ export const HEADING = /^#{1,6}\s+(.*)$/
 export const QUOTE = /^>\s?(.*)$/
 export const LIST_ITEM = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/
 
-/** A line's text without its tint marks, and the tint of each character left. */
-type Line = { text: string; tints: (string | undefined)[] }
+/** A line's text without its tint and arriving marks, with each remaining character's tint and whether it is arriving. */
+type Line = { text: string; tints: (string | undefined)[]; arriving: boolean[] }
 
-/** `word` drawn in `colour`, dim when `isDim`. */
-export function tint(colour: string, word: string, isDim = false): string {
-  return `${TINT}${isDim ? DIM_TINT : ''}${colour}${SEP}${word}${TINT_END}`
+/** `word` drawn in `colour`. */
+export function tint(colour: string, word: string): string {
+  return `${TINT}${colour}${SEP}${word}${TINT_END}`
+}
+
+/**
+ * `text` as what a growing or shrinking long form shows at one frame, marked as arriving line by line.
+ * A `*` or `_` in it that opens italics and meets no closing mark is then not drawn, and the rest of
+ * the arriving text on its line is italic: its closing mark may be in a word not shown at this frame.
+ * A rule or a fence line stays bare, since `closeAfter` reads a long form's last line for one.
+ */
+export function asArriving(text: string): string {
+  const isBare = (line: string) => isRule(line) || openingFence(line) !== undefined
+  return text.split('\n').map(line => (isBare(line) ? line : `${ARRIVING}${line}${ARRIVING_END}`)).join('\n')
+}
+
+/**
+ * One frame of a growth (`grow`) as markdown for a surface that draws it itself: without the
+ * arriving marks, and on each arriving line without the last `**` or backtick that has no partner
+ * yet, which markdown draws as written (in CommonMark a mark with no partner is text) until the
+ * word holding its partner arrives. A lone `*` or `_` of italics is left in and shows for those frames.
+ */
+export function frameAsMarkdown(frame: string): string {
+  const paired = (line: string, mark: string) => {
+    if ((line.split(mark).length - 1) % 2 === 0) return line
+    const at = line.lastIndexOf(mark)
+    return line.slice(0, at) + line.slice(at + mark.length)
+  }
+  return frame
+    .split('\n')
+    .map(line => (line.startsWith(ARRIVING) ? paired(paired(line.slice(ARRIVING.length, line.length - ARRIVING_END.length), '`'), '**') : line))
+    .join('\n')
 }
 
 /** Whether a word is markdown syntax rather than text: a bullet, a list number, a rule, a fence, a pipe, a heading mark. */
@@ -100,34 +143,107 @@ export function link(action: Action | 'leadIn', key: string, label: string): str
   return `${START}${action}${SEP}${key}${SEP}${label}${END}`
 }
 
-/** The arrow before a section stretch: ▸ while it is closed, ▾ while it is open or opening. */
+/** The arrow before a whole-paragraph stretch: ▸ while closed, ▾ while open or opening. */
 export function foldGlyph(isOpen: boolean): string {
   return isOpen ? '▾' : '▸'
 }
 
 /**
- * The arrow before section stretch `key` and the space after it, for composed text: a press on either
- * does `action` to the stretch, ▸ to open it, ▾ to close it.
+ * The arrow before whole-paragraph stretch `key` and the space after it, for composed text: a press
+ * on either does `action` to the stretch, ▸ to open it, ▾ to close it.
  */
 export function foldArrow(action: Action, key: string): string {
   return `${START}fold-${action}${SEP}${key}${SEP}${foldGlyph(action === 'close')} ${END}`
 }
 
-// A line that starts with a section stretch's arrow, pressable or not: the rows it wraps onto start
-// under the text after the arrow.
-const FOLD_LINE = /^\s*(?:\ufdd0[^\ufdd1]*\ufdd1[^\ufdd1]*\ufdd1)?[▸▾] /
+/** A whole-paragraph stretch's two-cell fold gutter, placed beside the laid-out first block. */
+export type FoldGutter = { isOpen: boolean; link?: { action: Action; key: string } }
 
-/**
- * Whether `line` starts a markdown block a text before it on the line would undo: a rule, a heading,
- * a quote, a list item, a table row or a code fence.
- */
-export function startsBlock(line: string): boolean {
-  return isRule(line) || HEADING.test(line) || QUOTE.test(line) || LIST_ITEM.test(line) || TABLE_ROW.test(line) || openingFence(line) !== undefined
+// A line that starts with a whole-paragraph stretch's arrow, pressable or not: wrapped rows align
+// under the words after the arrow (for direct callers passing `foldArrow(...)`).
+const FOLD_LINE = /^\s*(?:\ufdd0[^\ufdd1]*\ufdd1[^\ufdd1]*\ufdd1)?[▸▾] /
+const GFM_TABLE_DELIM = /^\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?\s*$/
+const GFM_TABLE_BREAKER = /^ {0,3}(?:#{1,6}(?:\s|$)|[-*+]\s|\d{1,9}[.)]\s)/
+const UNESCAPED_PIPE = /(?:^|[^\\])(?:\\\\)*\|/
+
+function stripQuotes(line: string): { depth: number; body: string } {
+  let rest = line
+  let depth = 0
+  for (;;) {
+    const match = /^ {0,3}> ?(.*)$/.exec(rest)
+    if (match === null) return { depth, body: rest }
+    depth += 1
+    rest = match[1] ?? ''
+  }
+}
+
+function gfmTableColumns(row: string): number {
+  let s = row.trim()
+  if (s.startsWith('|')) s = s.slice(1)
+  if (/(?:^|[^\\])(?:\\\\)*\|$/.test(s)) s = s.slice(0, -1)
+  let cols = 1
+  for (let i = 0; i < s.length; i += 1) {
+    if (s[i] === '\\') {
+      i += 1
+      continue
+    }
+    if (s[i] === '|') cols += 1
+  }
+  return cols
+}
+
+function endsInGfmTable(lines: readonly string[]): boolean {
+  let fence: { marker: string; depth: number } | undefined
+  let inTableDepth: number | undefined
+  let prevHeader: { depth: number; cols: number } | undefined
+  let lastLine = ''
+  for (const raw of lines) {
+    lastLine = raw
+    const { depth, body } = stripQuotes(raw)
+    if (fence !== undefined) {
+      if (depth === fence.depth && closesFence(body, fence.marker)) fence = undefined
+      inTableDepth = undefined
+      prevHeader = undefined
+      continue
+    }
+    const open = openingFence(body)
+    if (open !== undefined) {
+      fence = { marker: open, depth }
+      inTableDepth = undefined
+      prevHeader = undefined
+      continue
+    }
+    if (body.trim() === '') {
+      inTableDepth = undefined
+      prevHeader = undefined
+      continue
+    }
+    if (inTableDepth !== undefined) {
+      if (depth === inTableDepth && !GFM_TABLE_BREAKER.test(body) && !isRule(body)) continue
+      inTableDepth = undefined
+    }
+    if (
+      prevHeader !== undefined &&
+      prevHeader.depth === depth &&
+      UNESCAPED_PIPE.test(body) &&
+      GFM_TABLE_DELIM.test(body) &&
+      gfmTableColumns(body) === prevHeader.cols
+    ) {
+      inTableDepth = depth
+      prevHeader = undefined
+      continue
+    }
+    prevHeader =
+      UNESCAPED_PIPE.test(body) && !GFM_TABLE_BREAKER.test(body) && !isRule(body)
+        ? { depth, cols: gfmTableColumns(body) }
+        : undefined
+  }
+  return inTableDepth !== undefined || (fence === undefined && TABLE_ROW.test(lastLine))
 }
 
 /**
  * The stretch a paragraph is made of, when it holds nothing else but white space and is drawn as a
- * link: a section stretch, drawn with a fold arrow before it.
+ * link: drawn with a fold arrow before it.
  */
 export function sectionOf(parts: Segment[]): Stretch | undefined {
   const written = parts.filter(part => typeof part !== 'string' || part.trim() !== '')
@@ -396,27 +512,245 @@ export function targetsIn(parts: Segment[], open: readonly string[], action: Act
   })
 }
 
-/** The rows `text` takes in a region `columns` cells wide. */
-export function layout(text: string, columns: number): Row[] {
+/** The open list `open` without stretch `key` and every stretch inside it. */
+export function withoutStretch(open: readonly string[], key: string): string[] {
+  return open.filter(k => k !== key && !k.startsWith(`${key}${KEY_SEPARATOR}`))
+}
+
+/**
+ * An open stretch's long form followed by its `closer`, as `closeAfter` puts it, and after `gap` when
+ * the long form ends in a table row too, where the closer would be read as one more cell. It is here,
+ * not in parse.ts, which the bench hashes as part of the code that asks its tasks.
+ */
+export function withCloser(long: string, closer: string, gap: string): string {
+  const trimmed = long.trimEnd()
+  const lines = trimmed.split('\n').map(raw => lineOf(raw).text)
+  return endsInGfmTable(lines) ? `${trimmed}${gap}${closer}` : closeAfter(long, closer, gap)
+}
+
+/**
+ * The rows `text` takes in a region `columns` cells wide. When `gutter` is given, the first
+ * non-blank markdown block (paragraph line, heading, rule, consecutive list items, consecutive
+ * blockquote lines, fenced code block, or table) is laid out two cells narrower and framed beside
+ * the two-cell fold gutter (`▸ ` / `▾ ` on its first row, two spaces on its remaining rows, marked
+ * in `gutterLeads` so selection and copy omit the synthetic gutter).
+ */
+export function layout(text: string, columns: number, gutter?: FoldGutter): Row[] {
   const width = Math.max(10, columns)
   const rows: Row[] = []
+  let inFirstBlock = gutter !== undefined
+  let firstRow = true
+  let firstBlockKind: 'list' | 'quote' | undefined
+  const gutterRun = (): Run => ({
+    text: `${foldGlyph(gutter?.isOpen === true)} `,
+    ...(gutter?.link !== undefined && { link: { ...gutter.link, isFold: true } }),
+  })
+  const push = (blockRows: Row[], endsBlock: boolean) => {
+    if (!inFirstBlock) {
+      rows.push(...blockRows)
+      return
+    }
+    for (const row of blockRows) {
+      const framed: Row = [firstRow ? gutterRun() : { text: '  ' }, ...row]
+      if (!firstRow) gutterLeads.set(framed, 2)
+      firstRow = false
+      const cont = continuations.get(row)
+      if (cont !== undefined) continuations.set(framed, { join: cont.join, lead: cont.lead + 2 })
+      rows.push(framed)
+    }
+    if (endsBlock) {
+      inFirstBlock = false
+      firstBlockKind = undefined
+    }
+  }
+  const rowWidth = () => (inFirstBlock ? Math.max(8, width - 2) : width)
   let fence: string | undefined
+  // The table rows met since the last line of another kind: a table is laid out whole, once it ends.
+  let table: Line[] = []
+  const endTable = () => {
+    if (table.length === 0) return
+    push(tableRows(table, rowWidth()), true)
+    table = []
+  }
   for (const marked of text.split('\n')) {
-    const line = untint(marked)
+    const line = lineOf(marked)
+    if (fence === undefined && TABLE_ROW.test(line.text)) {
+      if (firstBlockKind !== undefined) {
+        inFirstBlock = false
+        firstBlockKind = undefined
+      }
+      table.push(line)
+      continue
+    }
+    endTable()
     if (fence !== undefined) {
-      if (closesFence(line.text, fence)) fence = undefined
-      else rows.push(...cutRows([{ text: `  ${line.text}`, code: true }], width))
+      if (closesFence(line.text, fence)) {
+        fence = undefined
+        if (inFirstBlock && !firstRow) inFirstBlock = false
+      } else {
+        push(cutRows([{ text: `  ${line.text}`, code: true }], rowWidth()), false)
+      }
       continue
     }
     const marker = openingFence(line.text)
     if (marker !== undefined) {
+      if (firstBlockKind !== undefined) {
+        inFirstBlock = false
+        firstBlockKind = undefined
+      }
       fence = marker
       continue
     }
-    rows.push(...rowsOf(line, width))
+    if (inFirstBlock && firstRow && line.text.trim() === '') {
+      rows.push([])
+      continue
+    }
+    if (inFirstBlock) {
+      const kind = LIST_ITEM.test(line.text) ? 'list' : QUOTE.test(line.text) ? 'quote' : undefined
+      if (firstBlockKind !== undefined) {
+        if (kind === firstBlockKind) {
+          push(rowsOf(line, rowWidth()), false)
+          continue
+        }
+        inFirstBlock = false
+        firstBlockKind = undefined
+      } else if (kind !== undefined) {
+        firstBlockKind = kind
+        push(rowsOf(line, rowWidth()), false)
+        continue
+      }
+    }
+    push(rowsOf(line, rowWidth()), true)
   }
+  endTable()
+  if (gutter !== undefined && firstRow) rows.push([gutterRun()])
 
   return rows
+}
+
+/**
+ * A table row's entries, each a line of its own without the spaces around it. A row splits at every
+ * `|`, in a code span too, as GitHub's markdown splits it; `\|` is a pipe in an entry's text, and
+ * what a pressable phrase puts before its label is passed over. What stands before the first pipe
+ * is no entry, nor is nothing after the last.
+ */
+function splitRow({ text, tints, arriving }: Line): Line[] {
+  const entries: Line[] = []
+  let entry: Line = { text: '', tints: [], arriving: [] }
+  const put = (ch: string, at: number) => {
+    entry.text += ch
+    entry.tints.push(tints[at])
+    entry.arriving.push(arriving[at] ?? false)
+  }
+  const end = () => {
+    const from = entry.text.length - entry.text.trimStart().length
+    const to = entry.text.trimEnd().length
+    entries.push({ text: entry.text.slice(from, to), tints: entry.tints.slice(from, to), arriving: entry.arriving.slice(from, to) })
+    entry = { text: '', tints: [], arriving: [] }
+  }
+  for (let i = 0; i < text.length; ) {
+    const ch = text[i] ?? ''
+    PHRASE_OPEN_AT.lastIndex = i
+    const opening = ch === START ? PHRASE_OPEN_AT.exec(text)?.[0] : undefined
+    if (opening !== undefined) {
+      for (let k = 0; k < opening.length; k++) put(opening[k] ?? '', i + k)
+      i += opening.length
+    } else if (ch === '\\' && text[i + 1] === '|') {
+      put('|', i + 1)
+      i += 2
+    } else if (ch === '\\' && text[i + 1] === '\\') {
+      // Two backslashes are a backslash as text, so a pipe after them splits the row.
+      put(ch, i)
+      put(ch, i + 1)
+      i += 2
+    } else {
+      if (ch === '|') end()
+      else put(ch, i)
+      i += 1
+    }
+  }
+  if (entry.text.trim() !== '') end()
+
+  return entries.slice(1)
+}
+
+/** An entry of the row under a table's header: dashes, with a colon at each end its column is aligned to. */
+const DELIMITER = /^:?-+:?$/
+/** The lines an entry may wrap onto in a table's frame, as of Claude Code 2.1.332: a taller table is written row by row. */
+const TALLEST_ENTRY = 4
+
+/** A rule across the region, `longest` cells wide at most. */
+const ruleRow = (width: number, longest: number): Row => [{ text: '─'.repeat(Math.min(width, longest)), dim: true }]
+
+/**
+ * The rows of the table rows `lines`, which follow one another in a paragraph. With a header and a
+ * row of as many dashes under it they are a table, drawn as Claude Code 2.1.332 draws one in a
+ * paragraph of its own. It stands in a frame, a rule under every row, each column as wide as its
+ * widest entry, a header centred and a column to the side its dashes' colons name. Where that is
+ * wider than the region, each column keeps the width of its widest word and the room left is shared
+ * out by how much each column gave up; entries wrap, and a shorter one stands halfway down its row.
+ * A table whose words do not fit so, or with an entry over more than `TALLEST_ENTRY` lines, is
+ * written row by row instead, each entry on a line of its own after its column's header. A row's
+ * entries past the header's last column are not drawn. Lines that are no table, such as a header
+ * whose dashes have not arrived, are written as typed, cut where the region ends.
+ */
+function tableRows(lines: Line[], width: number): Row[] {
+  const split = lines.map(splitRow)
+  const sides = (split[1] ?? []).map(entry => entry.text)
+  if (sides.length === 0 || sides.length !== split[0]?.length || !sides.every(side => DELIMITER.test(side))) {
+    return lines.flatMap(line => rowsOf(line, width))
+  }
+  // The table's entries by row, the header first, each row with an entry for every column.
+  const table = split.filter((_, r) => r !== 1).map(entries => sides.map((_, c): Run[] => (entries[c] === undefined ? [] : inline(entries[c], false))))
+  const head = table[0] ?? []
+  const columns = sides.map((_, c) => table.map(entries => entries[c] ?? []))
+  const widthOfRuns = (runs: Run[]) => runs.reduce((cells, run) => cells + widthOf(run.text), 0)
+  /** The widest piece of an entry that `wrap` keeps on one row. */
+  const widestWord = (runs: Run[]) => Math.max(0, ...runs.flatMap(run => run.text.split(/ +/).flatMap(breakables).map(widthOf)))
+  // A frame takes a bar before each column and one after the last, and a space on each side of every entry.
+  const framed = (widths: number[]) => widths.reduce((sum, w) => sum + w + 3, 1)
+  const natural = columns.map(entries => Math.max(...entries.map(widthOfRuns)))
+  const least = columns.map(entries => Math.max(...entries.map(widestWord)))
+  const room = width - framed(least)
+  const slack = natural.reduce((sum, w, c) => sum + w - (least[c] ?? 0), 0)
+  const isWide = framed(natural) > width
+  const widths = isWide ? least.map((w, c) => w + Math.floor((room * ((natural[c] ?? 0) - w)) / slack)) : natural
+  const wrapped = isWide && room < 0 ? undefined : table.map(entries => entries.map((runs, c) => wrap(runs, Math.max(1, widths[c] ?? 0), '', '')))
+  if (wrapped === undefined || wrapped.some(entries => entries.some(rows => rows.length > TALLEST_ENTRY))) {
+    const labelled = (c: number): Run[] => [...(head[c] ?? []).map(run => ({ ...run, bold: true as const })), { text: ':', bold: true }]
+    if (table.length === 1) return head.flatMap((_, c) => wrap(labelled(c), width, '', '  '))
+    return table.slice(1).flatMap((entries, r) => [
+      ...(r === 0 ? [] : [ruleRow(width, 40)]),
+      ...entries.flatMap((runs, c) => wrap([...labelled(c), ...(runs.length === 0 ? [] : [{ text: ' ' }, ...runs])], width, '', '  ')),
+    ])
+  }
+  const edge = (left: string, cross: string, right: string): Row => [{ text: `${left}${widths.map(w => '─'.repeat(w + 2)).join(cross)}${right}` }]
+  /** One line of a table row: each entry's own line `k` lines down the row, if it has one there. */
+  const lineOfRow = (entries: Row[][], k: number, isHead: boolean): Row => {
+    const height = Math.max(...entries.map(rows => rows.length))
+    const row: Row = []
+    let bar = '│'
+    widths.forEach((w, c) => {
+      const rows = entries[c] ?? []
+      const runs = rows[k - Math.floor((height - rows.length) / 2)] ?? []
+      const spare = w - widthOfRuns(runs)
+      const side = sides[c] ?? ''
+      const before = isHead || (side.startsWith(':') && side.endsWith(':')) ? Math.floor(spare / 2) : side.endsWith(':') ? spare : 0
+      row.push({ text: `${bar}${' '.repeat(before + 1)}` }, ...runs)
+      bar = `${' '.repeat(spare - before + 1)}│`
+    })
+    row.push({ text: bar })
+    return row
+  }
+
+  return [
+    edge('┌', '┬', '┐'),
+    ...wrapped.flatMap((entries, r) => [
+      ...(r === 0 ? [] : [edge('├', '┼', '┤')]),
+      ...Array.from({ length: Math.max(...entries.map(rows => rows.length)) }, (_, k) => lineOfRow(entries, k, r === 0)),
+    ]),
+    edge('└', '┴', '┘'),
+  ]
 }
 
 /**
@@ -434,7 +768,9 @@ export function linkAt(rows: Row[], x: number, y: number): Run['link'] {
   const exact = spans.find(span => x >= span.from && x < span.to)?.link
   if (exact !== undefined) return exact
 
-  return spans.find(span => span.link?.action === 'close' && x >= span.from - 1 && x < span.to + 1)?.link
+  // A fold arrow (`▾ `) already spans two cells; leave cell 2 free so pressing the first letter of
+  // an open paragraph selects text rather than collapsing it.
+  return spans.find(span => span.link?.action === 'close' && span.link.isFold !== true && x >= span.from - 1 && x < span.to + 1)?.link
 }
 
 /**
@@ -516,14 +852,16 @@ export function breakables(text: string): string[] {
 }
 
 /**
- * A line without its tint marks, so its markdown is read from the text alone: a stretch tints the
- * words it adds one at a time, so a code span or a link label can hold several. A space takes the
- * tint before it, so a tinted phrase stays one run.
+ * A line without its tint and arriving marks, so its markdown is read from the text alone: a stretch
+ * tints the words it adds one at a time, so a code span or a link label can hold several. A space
+ * takes the tint before it, so a tinted phrase stays one run.
  */
-function untint(marked: string): Line {
+function lineOf(marked: string): Line {
   let text = ''
   const tints: Line['tints'] = []
+  const arriving: Line['arriving'] = []
   let tinted: string | undefined
+  let isArriving = false
   for (let i = 0; i < marked.length; i++) {
     const ch = marked[i] ?? ''
     const sep = ch === TINT ? marked.indexOf(SEP, i + 1) : -1
@@ -532,21 +870,27 @@ function untint(marked: string): Line {
       i = sep
     } else if (ch === TINT_END) {
       tinted = undefined
+    } else if (ch === ARRIVING || ch === ARRIVING_END) {
+      isArriving = ch === ARRIVING
     } else {
       tints.push(ch === ' ' && tinted === undefined ? tints.at(-1) : tinted)
+      arriving.push(isArriving)
       text += ch
     }
   }
 
-  return { text, tints }
+  return { text, tints, arriving }
 }
 
-function rowsOf({ text: line, tints }: Line, width: number): Row[] {
+function rowsOf({ text: line, tints, arriving }: Line, width: number): Row[] {
   // The runs of the line's end from `rest` on.
-  const inlineOf = (rest: string, isBold = false) => inline(rest, tints.slice(line.length - rest.length), isBold)
+  const inlineOf = (rest: string, isBold = false) => {
+    const from = line.length - rest.length
+    return inline({ text: rest, tints: tints.slice(from), arriving: arriving.slice(from) }, isBold)
+  }
   if (line.trim() === '') return [[]]
-  if (isRule(line)) return [[{ text: '─'.repeat(Math.min(width, 60)), dim: true }]]
-  // A table row keeps its columns: written as is, cut where the region ends.
+  if (isRule(line)) return [ruleRow(width, 60)]
+  // A table row that is not part of a table (tableRows) is written as is, cut where the region ends.
   if (TABLE_ROW.test(line)) return cutRows(inlineOf(line), width)
   const heading = HEADING.exec(line)
   if (heading) return wrap(inlineOf(heading[1] ?? '', true), width, '', '')
@@ -563,33 +907,83 @@ function rowsOf({ text: line, tints }: Line, width: number): Row[] {
   return wrap(inlineOf(line.slice(indent.length)), width, indent, `${indent}${hang}`)
 }
 
-/** A line's inline markdown as runs: bold, italic, code spans, links, pressable phrases, each character in its tint. */
-function inline(text: string, tints: Line['tints'], isBold = false): Run[] {
+/**
+ * The characters drawn just before and just after the one at `at`: a pressable phrase's frame is
+ * passed over, and a character that takes two code units is given whole. A space where the line
+ * starts or ends.
+ */
+function beside(text: string, at: number): [before: string, after: string] {
+  // A frame stands between the character and its neighbour only when it touches the character, and
+  // each of its ends is a phrase mark; otherwise two code units a side hold the neighbour whole.
+  const isFramed = PHRASE_MARK.test(text.slice(Math.max(0, at - 1), at + 2))
+  const [from, to] = isFramed ? [0, text.length] : [Math.max(0, at - 2), at + 3]
+  const drawn = (part: string) => part.replace(PHRASE_FRAME, '')
+  return [/.$/su.exec(drawn(text.slice(from, at)))?.[0] ?? ' ', /^./su.exec(drawn(text.slice(at + 1, to)))?.[0] ?? ' ']
+}
+
+/**
+ * Whether the `*` or `_` at `at` can open italics, and whether it can close them: the character after
+ * an opening mark, or before a closing one, is not white space. A `_` also has no letter or digit on
+ * its other side and no `_` beside it, so `snake_case` and `__init__` stay as written.
+ */
+function italicsAt(text: string, at: number): { canOpen: boolean; canClose: boolean } {
+  const [before, after] = beside(text, at)
+  const isAlone = before !== '_' && after !== '_'
+  const marks = (inner: string, outer: string) => /\S/.test(inner) && (text[at] === '*' || (isAlone && !HAS_WORDS.test(outer)))
+  return { canOpen: marks(after, before), canClose: marks(before, after) }
+}
+
+/**
+ * A line's inline markdown as runs: bold, italic, code spans, links, pressable phrases, each character
+ * in its tint. Italics run from a `*` or `_` to the nearest closing mark of its kind. An opening mark
+ * that meets no closing mark on the line is text, unless it is arriving; so is a closing mark that met
+ * no opening one, unless it is arriving, as its opening one may be in a word not shown at this frame.
+ * Bold toggles at every `**`, closed or not.
+ */
+function inline({ text, tints, arriving }: Line, isBold: boolean): Run[] {
   const runs: Run[] = []
+  // The opening marks that have met no closing mark yet, outermost first: each the run it is drawn as,
+  // since it is text until its closing mark is met. And those of them that are arriving.
+  const openMarks: Run[] = []
+  const arrivingMarks = new Set<Run>()
   let bold = isBold
-  let italic = false
   let pressable: Run['link']
-  // `chunk` starts at character `at`, and takes its tint.
-  const emit = (chunk: string, at: number, extra: Omit<Run, 'text'> = {}) => {
-    if (chunk === '') return
-    const marked = tints[at]
-    const isDim = marked?.startsWith(DIM_TINT) === true
-    const tint = isDim ? marked?.slice(DIM_TINT.length) : marked
-    const run: Run = {
+  // `chunk`, which starts at character `at`, in its tint and the styles in force.
+  const runOf = (chunk: string, at: number, extra: Omit<Run, 'text'> = {}): Run => {
+    const tint = tints[at]
+    return {
       text: chunk,
       ...(bold && { bold: true }),
-      ...(italic && { italic: true }),
-      ...(isDim && { dim: true }),
       ...(tint && { tint }),
       ...(pressable && { link: pressable }),
       ...extra,
     }
+  }
+  const emit = (chunk: string, at: number, extra: Omit<Run, 'text'> = {}) => {
+    if (chunk === '') return
+    const run = runOf(chunk, at, extra)
     const last = runs.at(-1)
-    if (last !== undefined && isSameStyle(last, run)) last.text += chunk
+    // An open mark stays a run of its own, to be taken out if its closing mark is met.
+    if (last !== undefined && !openMarks.includes(last) && isSameStyle(last, run)) last.text += chunk
     else runs.push(run)
+  }
+  // `mark` met its closing mark: what follows it is italic, and it is not drawn.
+  const italicise = (mark: Run) => {
+    const at = runs.indexOf(mark)
+    for (const run of runs.slice(at + 1)) run.italic = true
+    runs.splice(at, 1)
+  }
+  // Arriving text ends: a mark of its own still open is taken to have met its closing mark, which may
+  // be in a word not shown at this frame.
+  const closeArriving = () => {
+    for (const mark of openMarks.filter(mark => arrivingMarks.has(mark))) {
+      italicise(mark)
+      openMarks.splice(openMarks.indexOf(mark), 1)
+    }
   }
 
   for (let i = 0; i < text.length; ) {
+    if (arriving[i - 1] && !arriving[i]) closeArriving()
     const ch = text[i] ?? ''
     const first = ch === START ? text.indexOf(SEP, i + 1) : -1
     const second = first === -1 ? -1 : text.indexOf(SEP, first + 1)
@@ -627,10 +1021,31 @@ function inline(text: string, tints: Line['tints'], isBold = false): Run[] {
       i += 2
       continue
     }
-    if (ch === '*' && /\S/.test((italic ? text[i - 1] : text[i + 1]) ?? ' ')) {
-      italic = !italic
-      i += 1
-      continue
+    if (ch === '*' || ch === '_') {
+      const { canOpen, canClose } = italicsAt(text, i)
+      const nearest = openMarks.findLastIndex(mark => mark.text === ch)
+      const opening = openMarks[nearest]
+      // An arriving mark closes only an arriving one: text already drawn stays as it is.
+      const isClosing = opening !== undefined && canClose && (!arriving[i] || arrivingMarks.has(opening))
+      if (!isClosing && !canOpen && canClose && arriving[i]) {
+        i += 1
+        continue
+      }
+      if (isClosing || canOpen) {
+        // A mark that can close the nearest open mark of its kind does. Any other mark that can open
+        // takes that one's place. Either way that mark is open no longer, nor is any opened after it:
+        // unless this one closed it, it met no closing mark and stays text.
+        if (nearest !== -1) openMarks.splice(nearest)
+        if (isClosing) italicise(opening)
+        else {
+          const mark = runOf(ch, i)
+          runs.push(mark)
+          openMarks.push(mark)
+          if (arriving[i]) arrivingMarks.add(mark)
+        }
+        i += 1
+        continue
+      }
     }
     const markdownLink = /^\[([^\]\n\ufdd0-\ufdd2]+)\]\(([^)\s]+)\)/.exec(text.slice(i))
     if (markdownLink) {
@@ -644,7 +1059,7 @@ function inline(text: string, tints: Line['tints'], isBold = false): Run[] {
       i += markdownLink[0].length
       continue
     }
-    const url = ch === 'h' && !/\w/.test(text[i - 1] ?? ' ') ? bareUrlAt(text, i) : undefined
+    const url = ch === 'h' && !/[^\W_]/.test(text[i - 1] ?? ' ') ? bareUrlAt(text, i) : undefined
     if (url !== undefined) {
       for (let k = 0; k < url.length; k++) emit(url[k] ?? '', i + k, { href: url })
       i += url.length
@@ -653,8 +1068,16 @@ function inline(text: string, tints: Line['tints'], isBold = false): Run[] {
     emit(ch, i)
     i += 1
   }
+  closeArriving()
+  // A mark that stayed text joins the text around it.
+  const joined: Run[] = []
+  for (const run of runs) {
+    const last = joined.at(-1)
+    if (last !== undefined && isSameStyle(last, run)) last.text += run.text
+    else joined.push(run)
+  }
 
-  return runs
+  return joined
 }
 
 /**
@@ -662,7 +1085,7 @@ function inline(text: string, tints: Line['tints'], isBold = false): Run[] {
  * or a closing bracket it did not open.
  */
 function bareUrlAt(text: string, at: number): string | undefined {
-  let url = /^https?:\/\/[^\s<>`﷐-﷔]+/.exec(text.slice(at))?.[0]
+  let url = /^https?:\/\/[^\s<>`\ufdd0-\ufdd2]+/.exec(text.slice(at))?.[0]
   if (url === undefined) return undefined
   for (;;) {
     const opened = url.split('(').length - 1
@@ -698,7 +1121,7 @@ function wrap(runs: Run[], width: number, first: string, rest: string, isDimLead
   const breakRow = (isAtSpace = false) => {
     const last = row.at(-1)
     let join = isAtSpace ? ' ' : ''
-    if (last !== undefined && !isBare) {
+    if (last !== undefined && !isBare && last.link?.isFold !== true) {
       const trimmed = last.text.trimEnd()
       if (trimmed !== last.text) join = ' '
       last.text = trimmed

@@ -1,7 +1,8 @@
 // A reply is markdown in which `{{short|long}}` marks a stretch: the reader
 // sees `short`, and opening it puts `long` in its place. `long` may hold
 // further stretches. Code spans and fences are copied as written, so braces in
-// code never open a stretch.
+// code never open a stretch; inside a long form, a fence's closing line may
+// carry the `}}` that closes the stretches around the block.
 
 export type Segment = string | Stretch
 
@@ -97,8 +98,9 @@ export function parse(text: string): Segment[] {
   while (i < text.length) {
     const frame = stack.at(-1)
     const isInShort = frame !== undefined && frame.stretch.long === undefined
+    const isInLong = frame !== undefined && !isInShort
 
-    const fenceStop = i === 0 || text[i - 1] === '\n' ? fenceEnd(text, i, frame?.stretch.long !== undefined) : undefined
+    const fenceStop = i === 0 || text[i - 1] === '\n' ? fenceEnd(text, i, isInLong) : undefined
     if (fenceStop !== undefined) {
       write(text.slice(i, fenceStop))
       i = fenceStop
@@ -197,10 +199,11 @@ export function closesFence(line: string, fence: string): boolean {
  * spaces between allowed, also closes it, where the braces begin, so they close the stretches around
  * the block. Undefined when the line does not close it.
  */
-export function fenceCloseOn(line: string, fence: string, isInLong: boolean): number | undefined {
+function fenceCloseOn(line: string, fence: string, isInLong: boolean): number | undefined {
   if (closesFence(line, fence)) return line.length
+  if (!isInLong) return undefined
   const braces = line.indexOf('}}')
-  if (!isInLong || braces === -1 || !/^(?:\}\}[ \t]*)+$/.test(line.slice(braces))) return undefined
+  if (braces === -1 || !/^(?:\}\}[ \t]*)+$/.test(line.slice(braces))) return undefined
   return closesFence(line.slice(0, braces), fence) ? braces : undefined
 }
 

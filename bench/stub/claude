@@ -1,12 +1,21 @@
 #!/usr/bin/env bun
-// A stand-in for `claude -p --output-format json`, so the guide bench runs end to end without a
-// model. Put this folder first on PATH. It answers a writer with a fixed reply that stretches each
-// item of a three-item list, and a judge with the JSON each prompt asks for, as Claude Code 2.1.301
-// prints it: a list of events whose result event holds the answer and names the model.
+// A stand-in for `claude -p --output-format json` and, with `--settings`, `stream-json`, so the guide
+// bench runs end to end without a model. Put this folder first on PATH. It answers a writer with a
+// fixed reply that stretches each item of a three-item list, and a judge with the JSON each prompt
+// asks for, as Claude Code 2.1.301 prints it: a list of events whose result event holds the answer
+// and names the model.
 //   STUB_JUDGE=key|labels    the judge answers "maybe" for each key verdict, or each label
 //   STUB_FAIL_MATCH=<regex>  a prompt matching <regex> fails, as a refused request does
 //   STUB_RESOLVE=<suffix>    the model each call resolves to gets <suffix>, as after a model update
 //   STUB_VERSION=<text>      what `claude --version` prints
+// With `--settings <file>` it stands in for the way resend.ts sends a recorded request, as Claude
+// Code 2.1.326 does it: the file's CLAUDE_CODE_EXTRA_BODY is the whole request, which goes to
+// ANTHROPIC_BASE_URL when one is set, its beta names in a header, and events are printed one a line.
+// Its reply's closing stretch begins with its gist only under a guide that asks for that.
+//   STUB_TOOL_MATCH=<regex>  a request whose system prompt matches <regex> is answered with a tool call
+//   STUB_ALTER=1             the request goes on with a field added, as from a Claude Code that changed it
+import { readFileSync } from 'node:fs'
+
 const args = process.argv.slice(2)
 if (args.includes('--version')) {
   console.log(process.env.STUB_VERSION ?? '9.9.9 (Claude Code)')
@@ -14,19 +23,86 @@ if (args.includes('--version')) {
 }
 const prompt = args.at(-1) ?? ''
 const model = `stub-${args[args.indexOf('--model') + 1] ?? 'model'}${process.env.STUB_RESOLVE ?? ''}`
+const outputFormat = args[args.indexOf('--output-format') + 1] ?? ''
+let hasPriorTurns = false
+let hasReadingNote = false
+if (args.includes('--settings') && outputFormat === 'json') {
+  const extra = JSON.parse(JSON.parse(readFileSync(args[args.indexOf('--settings') + 1], 'utf8')).env.CLAUDE_CODE_EXTRA_BODY)
+  if (!Array.isArray(extra.messages) || extra.messages.length < 3 || !extra.messages.every(m => (m.role === 'user' || m.role === 'assistant') && Array.isArray(m.content))) {
+    console.error('stub: invalid multi-turn messages in --settings')
+    process.exit(1)
+  }
+  hasPriorTurns = true
+  hasReadingNote = extra.messages.some(m =>
+    m.role === 'user' &&
+    m.content.some(b => typeof b?.text === 'string' && b.text.includes('<system-reminder>\nprompt.submit hook additional context: Stretchtext:')),
+  )
+}
+if (args.includes('--settings') && outputFormat === 'stream-json') {
+  const { betas = [], ...body } = JSON.parse(JSON.parse(readFileSync(args[args.indexOf('--settings') + 1], 'utf8')).env.CLAUDE_CODE_EXTRA_BODY)
+  const system = (body.system ?? []).map(block => block.text ?? '').join('\n')
+  const noTools = body.tool_choice?.type === 'none'
+  const events = [{ type: 'system', model }]
+  const answered = text => [{ type: 'assistant', message: { model, content: [{ type: 'text', text }] } }, { type: 'result', is_error: false, result: text }]
+  let exit = 0
+  if (process.env.ANTHROPIC_BASE_URL !== undefined) {
+    const sent = { ...body, stream: true, metadata: { user_id: 'stub' }, ...(process.env.STUB_ALTER === '1' && { extra: true }) }
+    const response = await fetch(`${process.env.ANTHROPIC_BASE_URL}/v1/messages`, { method: 'POST', headers: { 'content-type': 'application/json', 'anthropic-beta': betas.join(',') }, body: JSON.stringify(sent) })
+    events.push(...answered([...(await response.text()).matchAll(/^data: (.*)$/gm)].map(m => JSON.parse(m[1])).filter(event => event.type === 'content_block_delta').map(event => event.delta.text).join('')))
+  } else if (!noTools && process.env.STUB_TOOL_MATCH !== undefined && new RegExp(process.env.STUB_TOOL_MATCH).test(system)) {
+    events.push({ type: 'assistant', message: { model, content: [{ type: 'tool_use', name: 'Bash' }] } }, { type: 'result', is_error: true, subtype: 'error_max_turns' })
+    exit = 1
+  } else if (process.env.STUB_SAFETY_MATCH !== undefined && new RegExp(process.env.STUB_SAFETY_MATCH).test(system)) {
+    events.push(...answered('My previous response to this was stopped by a safety classifier, so I cannot assist with that request.'))
+  } else if (process.env.STUB_EMPTY_MATCH !== undefined && new RegExp(process.env.STUB_EMPTY_MATCH).test(system)) {
+    events.push({ type: 'assistant', message: { model, content: [] } }, { type: 'result', is_error: false, result: '' })
+  } else {
+    const closing = system.includes('that exact line followed by the unchanged block') ? '{{Status: built; ship next.|Status: built; ship next.\n\n---\n\n**Next** · ship\n\n---}}' : '{{Status: built; ship next.|---\n\n**Next** · deploy\n\n---}}'
+    events.push(...answered(`The build {{passes.|passes on a clean cache.}}\n\n${closing}`))
+  }
+  console.log(events.map(event => JSON.stringify(event)).join('\n'))
+  process.exit(exit)
+}
 const count = tag => (new RegExp(`<${tag}>\\n([\\s\\S]*?)\\n</${tag}>`).exec(prompt)?.[1] ?? '').split('\n').filter(line => /^\d+\. /.test(line)).length
 const verdicts = (n, word, garbled) => Array.from({ length: n }, () => (process.env.STUB_JUDGE === garbled ? 'maybe' : word))
 
 let answer
+if (process.env.STUB_DELAY_MATCH !== undefined && new RegExp(process.env.STUB_DELAY_MATCH).test(prompt)) {
+  await new Promise(resolve => setTimeout(resolve, 2000))
+}
 if (process.env.STUB_FAIL_MATCH !== undefined && new RegExp(process.env.STUB_FAIL_MATCH).test(prompt)) answer = undefined
+else if (process.env.STUB_SAFETY_MATCH !== undefined && new RegExp(process.env.STUB_SAFETY_MATCH).test(prompt)) {
+  answer = 'My previous response to this was stopped by a safety classifier, so I cannot assist with that request.'
+}
 else if (prompt.includes('Output only JSON of the form {"points"')) answer = JSON.stringify({ points: ['Memory is fast.', 'Redis is shared.'] })
 else if (prompt.includes('Write down, as a short numbered list')) answer = '1. Memory is fast.\n2. Redis is shared.'
-else if (prompt.includes('{"verdicts":["yes","no"]}')) answer = JSON.stringify({ verdicts: verdicts(count('points'), 'yes', 'key') })
+else if (prompt.includes('{"verdicts":["yes","no"]}')) {
+  if (process.env.STUB_POSITION_CHECK === '1') {
+    const n = count('points')
+    answer = JSON.stringify({ verdicts: Array.from({ length: n }, (_, i) => (i === 0 ? 'yes' : 'no')) })
+  } else if (process.env.STUB_JUDGE !== 'key' && process.env.STUB_BAD_CONTROL !== '1' && prompt.includes('<notes>\n1. One test fails.\n</notes>')) {
+    const pts = (/<points>\n([\s\S]*?)\n<\/points>/.exec(prompt)?.[1] ?? '').split('\n').filter(line => /^\d+\. /.test(line))
+    answer = JSON.stringify({ verdicts: pts.map(line => (line.toLowerCase().includes('one test fails') ? 'yes' : 'no')) })
+  } else {
+    answer = JSON.stringify({ verdicts: verdicts(count('points'), 'yes', 'key') })
+  }
+}
 else if (prompt.includes('{"verdicts":{"1":"gist"}}')) {
-  const phrases = Math.max(0, ...[...prompt.matchAll(/⟦(\d+)⟧/g)].map(m => Number(m[1])))
-  answer = JSON.stringify({ verdicts: Object.fromEntries(Array.from({ length: phrases }, (_, i) => [String(i + 1), process.env.STUB_JUDGE === 'labels' ? 'maybe' : 'gist'])) })
-} else if (prompt.includes('{"know":["yes"],"never":["no"]}')) answer = JSON.stringify({ know: verdicts(count('points'), 'yes', 'key'), never: verdicts(count('claims'), 'no', 'key') })
-else answer = 'The options are below.\n\n- {{Memory is fast.|Memory is fast, but lost on restart.}}\n- {{SQLite persists.|SQLite persists locally, unshared.}}\n- {{Redis is shared.|Redis is shared across replicas.}}'
+  // A phrase marked in the reply is a label when it ends in a colon (or matches the control's topic label), and a gist otherwise.
+  const reply = /<reply>\n([\s\S]*)\n<\/reply>/.exec(prompt)?.[1] ?? ''
+  const phrases = [...reply.matchAll(/⟦(\d+)⟧([\s\S]*?)⟦\/\1⟧/g)].map(m => m[2])
+  const isLabel = phrase => phrase.trim().endsWith(':') || (process.env.STUB_BAD_CONTROL !== '1' && phrase.trim() === 'Implementation details.')
+  answer = JSON.stringify({ verdicts: Object.fromEntries(phrases.map((phrase, i) => [String(i + 1), process.env.STUB_JUDGE === 'labels' ? 'maybe' : isLabel(phrase) ? 'label' : 'gist'])) })
+} else if (prompt.includes('{"know":["yes"],"never":["no"]}')) {
+  if (process.env.STUB_JUDGE !== 'key' && process.env.STUB_BAD_CONTROL !== '1' && prompt.includes('<question>\nDo the tests pass now?\n</question>')) {
+    if (prompt.includes('<text>\nNo, one test fails.\n</text>')) answer = JSON.stringify({ know: ['yes', 'no'], never: ['no'] })
+    else if (prompt.includes('<text>\nYes, all tests pass now.\n</text>')) answer = JSON.stringify({ know: ['no', 'no'], never: ['yes'] })
+    else answer = JSON.stringify({ know: ['yes', 'yes'], never: ['no'] })
+  } else {
+    answer = JSON.stringify({ know: verdicts(count('points'), 'yes', 'key'), never: verdicts(count('claims'), 'no', 'key') })
+  }
+}
+else answer = `The options${hasPriorTurns ? ' (with prior turns)' : ''}${hasReadingNote ? ' (with reading note)' : ''} are below.\n\n- {{Memory is fast.|Memory is fast, but lost on restart.}}\n- {{SQLite persists.|SQLite persists locally, unshared.}}\n- {{Redis is shared.|Redis is shared across replicas.}}`
 
 const result = answer === undefined
   ? { type: 'result', is_error: true, result: 'API Error: the stub refused this prompt' }
