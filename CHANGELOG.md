@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.7.6 — 2026-12-09
+
+- Under `cc-stretch:bottom-line-stretch` every opened stretch takes one colour, the theme's teal
+  (or a named palette's third colour), and an earlier one no longer fades. Other styles, upstream's
+  `cc-stretch:stretchtext` included, keep colours in turn.
+- `/cc-stretch:stretch open` opens every stretch of the newest reply, nested ones included, and
+  `/cc-stretch:stretch close` closes every one, at once, under any style. Each answers with how
+  many it opened or closed, or says the reply has none or stretchtext is off. The next prompt's
+  note counts them as clicks would.
+- Raw `{{short|long}}` markup while a reply streams stays where managed settings skip the
+  streaming filter: Claude Code offers no other way for a plugin to change a streaming reply.
+
 ## 0.7.5 — 2026-12-09
 
 - This fork takes upstream cc-stretch 0.7.0 whole: its output style `cc-stretch:stretchtext`, the

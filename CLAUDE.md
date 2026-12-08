@@ -32,7 +32,12 @@ and in time a guide chosen for each model Claude Code runs.
   as `cc-stretch:bottom-line-stretch`): the style holds the format and its own stretch rules, and
   the guide is not added. Any `cc-stretch:` output style, read from `config.list` in
   `hooks/register.tsx`, turns stretchtext on and makes the default `motion`, `auto`, instant; under
-  any other style `auto` grows. `startOn` is off by default.
+  any other style `auto` grows. `startOn` is off by default. Under a `cc-stretch:` style other than
+  `cc-stretch:stretchtext`, every opened stretch takes the palette's third colour (`inSectionHue` in
+  `hooks/register.tsx`). `/cc-stretch:stretch open|close` opens or closes every stretch of the
+  newest reply through the click path's state (`keepOpen`, `openOrCloseAll`) and an ask carrying
+  the whole open list (`hooks/reply.tsx`). No plugin route other than `classic.MessageDisplay`
+  changes what a streaming reply draws.
 - How a stretch is drawn: `hooks/layout.ts`, `hooks/grow.ts` and `hooks/reply.tsx`. While a
   stretch grows or shrinks, the words already on screen stay where they are. In the Claude desktop
   app `hooks/register.tsx` hands the reply over as markdown and the app lays it out; whether the

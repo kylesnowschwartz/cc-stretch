@@ -11,7 +11,7 @@ back. Claude is told which parts you opened, so it doesn't assume you read the r
 ## This fork
 
 This repository is a maintained copy of [pro-vi/cc-stretch](https://github.com/pro-vi/cc-stretch),
-which it follows. It adds three things:
+which it follows. It adds five things:
 
 - **The output style `cc-stretch:bottom-line-stretch`.** A reply folds by section: each section
   under its header closes to a one-line result behind a `▸` arrow, and Claude ends the reply with a
@@ -24,6 +24,17 @@ which it follows. It adds three things:
   sections you open whole, and grows open under any other style.
 - **`startOn` off by default.** Stretchtext is off after install until you run
   `/cc-stretch:stretch`, turn on `startOn`, or choose a cc-stretch output style.
+- **One colour for opened sections.** Under `cc-stretch:bottom-line-stretch` every stretch you open
+  takes the same colour, the theme's teal plan-mode colour (or the third colour of the palette the
+  `palette` or theme setting names), and an earlier one does not fade. Under every other style,
+  `cc-stretch:stretchtext` included, opened stretches take colours in turn.
+- **Open all, close all.** `/cc-stretch:stretch open` opens every stretch of the newest reply,
+  nested ones included, and `/cc-stretch:stretch close` closes them, at once, under any style. The
+  note sent with your next prompt counts them as opened or not opened, as clicks would.
+
+While a reply streams, its stretches show as raw `{{short|long}}` markup on a machine whose managed
+settings skip this plugin's streaming filter (`filterWhileStreaming`); Claude Code offers a plugin no
+other way to change what a streaming reply draws. Each stretch folds once the reply finishes.
 
 ## Install
 
@@ -106,7 +117,8 @@ never lose your place.
   `cc-stretch:stretchtext` is selected, Claude Code keeps sending that output style until you run
   `/output-style default`; under any other output style, once a guide has been sent in the session,
   Claude Code's system-prompt snapshot (as of 2.1.339) keeps sending it until a new session unless
-  snapshots are disabled.
+  snapshots are disabled. `/cc-stretch:stretch open` and `close` open or close every stretch of
+  the newest reply at once.
   In `/plugin`'s Configure options, `startOn` (default `false`) controls whether new sessions start
   on; a cc-stretch output style turns stretchtext on either way. `motion` sets how stretches open
   and close: `grow` (0.45–1.4 s), `fast` (0.2 s), `instant`, or `auto` (default), which is
