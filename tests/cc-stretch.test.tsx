@@ -3314,6 +3314,51 @@ describe('the fork defaults', () => {
     })
   }
 
+  const NESTED = 'The build fails {{on a stale cache|because the key{{, set in one file|, set in ci/cache.ts}}}} and {{dog|dog, brown,}}.'
+  const repliedWith = (on: On, text: string) => on('session.messages', () => ({ value: [{ role: 'assistant', text, toolUses: [] }] }))
+
+  test('/cc-stretch:stretch open opens every stretch of the newest reply, nested ones included, and the note names them opened', async ($, on) => {
+    repliedWith(on, NESTED)
+    on('prompt.submit', (_, e) => ({ text: e.text, context: e.context }))
+    const ui = await mountReply($, FULLSCREEN, NESTED)
+    expect((await runStretch($, 'open')).text).toBe('Opened 3 stretches of the newest reply.')
+    await ui.advance(16)
+    const text = await textIn(ui)
+    expect(text).toContain('because the key, set in ci/cache.ts')
+    expect(text).toContain('dog, brown,')
+    expect((await runStretch($, 'open')).text).toBe('Every stretch of the newest reply is already open.')
+    const submitted = await $.prompt.submit({ text: 'next', wait: false, origin: { kind: 'composer' } })
+    const note = submitted.context?.at(-1) ?? ''
+    expect(note).toContain('the reader opened')
+    expect(note).not.toContain('did not open')
+    await ui.unmount()
+  })
+
+  test('/cc-stretch:stretch close closes every open stretch at once, and the note names them unopened', async ($, on) => {
+    repliedWith(on, NESTED)
+    on('prompt.submit', (_, e) => ({ text: e.text, context: e.context }))
+    const ui = await mountReply($, FULLSCREEN, NESTED)
+    await pressOn(ui, 'dog')
+    await ui.advance(2000)
+    expect(await textIn(ui)).toContain('dog, brown,')
+    // Clear what the click recorded, as a prompt does, so the note reflects the close alone.
+    await $.prompt.submit({ text: 'between', wait: false, origin: { kind: 'composer' } })
+    expect((await runStretch($, 'close')).text).toBe('Closed 1 stretch of the newest reply.')
+    await ui.advance(16)
+    expect(await textIn(ui)).not.toContain('dog, brown,')
+    expect((await runStretch($, 'close')).text).toBe('No stretch of the newest reply is open.')
+    const submitted = await $.prompt.submit({ text: 'next', wait: false, origin: { kind: 'composer' } })
+    expect(submitted.context?.at(-1)).toContain('no click on a stretch')
+    await ui.unmount()
+  })
+
+  test('/cc-stretch:stretch open answers when the newest reply has no stretches, or stretchtext is off', async ($, on) => {
+    repliedWith(on, 'Plain words only.')
+    expect((await runStretch($, 'open')).text).toBe('The newest reply has no stretches.')
+    await runStretch($, 'off')
+    expect((await runStretch($, 'close')).text).toBe('Stretchtext is off, so every stretch is already drawn open. Run /cc-stretch:stretch on to fold replies.')
+  })
+
   test('motion grow, set, grows under a cc-stretch output style too', { options: { motion: 'grow' } }, async ($, on) => {
     underStyle(on, FORK_STYLE)
     const ui = await mountReply($, FULLSCREEN)

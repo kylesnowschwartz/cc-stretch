@@ -451,8 +451,12 @@ export const register: Register = (on, options) => {
 
   on('command.run', { command: 'cc-stretch:stretch' }, async ($, e) => {
     const asked = e.args.trim().toLowerCase()
+    if (asked === 'open' || asked === 'close') {
+      if (!(await isOn($, startsOn))) return { text: 'Stretchtext is off, so every stretch is already drawn open. Run /cc-stretch:stretch on to fold replies.' }
+      return { text: await openOrCloseAll($, asked) }
+    }
     if (asked !== '' && asked !== 'on' && asked !== 'off') {
-      return { text: `Usage: /cc-stretch:stretch [on|off]; with no argument it switches. Stretchtext is ${(await isOn($, startsOn)) ? 'on' : 'off'}.` }
+      return { text: `Usage: /cc-stretch:stretch [on|off]; with no argument it switches; open or close opens or closes every stretch of the newest reply. Stretchtext is ${(await isOn($, startsOn)) ? 'on' : 'off'}.` }
     }
     const turnsOn = asked === '' ? !(await isOn($, startsOn)) : asked === 'on'
     await update($, switched, () => turnsOn)
@@ -785,22 +789,7 @@ export const register: Register = (on, options) => {
     }
     const post = replyPostOf(e.data)
     if (post === undefined) return next(e)
-    await update($, memberOf(openStretches, { requestId: `${e.requestId}#${e.element}` }), () => post.open)
-    const { opened } = post
-    if (opened !== undefined) await update($, seen, list => (list.some(was => isSameStretch(was, opened)) ? list : [...list, { source: opened.source, name: opened.name }]))
-
-    // Each open stretch keeps the count it was opened at, across the reply's paragraphs, which picks
-    // its colour outside the tinted highlight; a nested one skips its parent's colour. The newest is the
-    // open stretch with the reply's last count.
-    const here = `${e.element}#`
-    await update($, memberOf(stretchOrder, { requestId: e.requestId }), ({ order, count }) => {
-      const kept = Object.fromEntries(Object.entries(order).filter(([at]) => !at.startsWith(here) || post.open.includes(at.slice(here.length))))
-      if (opened === undefined) return { order: kept, count }
-      const parent = kept[`${here}${parentOf(opened.key)}`]
-      const n = hueAfter(count, parent)
-      return { order: { ...kept, [`${here}${opened.key}`]: n }, count: n + 1 }
-    })
-    if (opened !== undefined) await update($, newestReply, () => e.requestId)
+    await keepOpen($, e.requestId, e.element, post)
     return next(e)
   })
 
@@ -827,6 +816,64 @@ export const register: Register = (on, options) => {
     if ((await read($, lettering)) !== null) await update($, lettering, () => null)
     return next(e)
   })
+}
+
+/**
+ * Keeps a paragraph's open stretches as its Client posted them, with the one just opened: for redraws,
+ * for the next prompt's note, and for its colour.
+ */
+async function keepOpen($: EngineInterface, requestId: string, element: string, post: ReplyPost): Promise<void> {
+  await update($, memberOf(openStretches, { requestId: `${requestId}#${element}` }), () => post.open)
+  const { opened } = post
+  if (opened !== undefined) await update($, seen, list => (list.some(was => isSameStretch(was, opened)) ? list : [...list, { source: opened.source, name: opened.name }]))
+
+  // Each open stretch keeps the count it was opened at, across the reply's paragraphs, which picks
+  // its colour outside the tinted highlight; a nested one skips its parent's colour. The newest is the
+  // open stretch with the reply's last count.
+  const here = `${element}#`
+  await update($, memberOf(stretchOrder, { requestId }), ({ order, count }) => {
+    const kept = Object.fromEntries(Object.entries(order).filter(([at]) => !at.startsWith(here) || post.open.includes(at.slice(here.length))))
+    if (opened === undefined) return { order: kept, count }
+    const parent = kept[`${here}${parentOf(opened.key)}`]
+    const n = hueAfter(count, parent)
+    return { order: { ...kept, [`${here}${opened.key}`]: n }, count: n + 1 }
+  })
+  if (opened !== undefined) await update($, newestReply, () => requestId)
+}
+
+/**
+ * Opens or closes every clickable stretch of the newest reply drawn by Clients, nested ones included,
+ * as that many clicks would, at once; the answer to /cc-stretch:stretch open or close.
+ */
+async function openOrCloseAll($: EngineInterface, action: Action): Promise<string> {
+  const text = lastReply(await $.session.messages().catch(() => []))
+  if (!stretches(parse(text)).some(isLinkable)) return 'The newest reply has no stretches.'
+  const drawn = [...drawnReplies].findLast(([, one]) => keyOf(one.text) === keyOf(text))
+  if (drawn === undefined) return 'The newest reply is not drawn with clickable stretches here, so every stretch in it is already open.'
+  const [requestId, { paragraphs }] = drawn
+  let changed = 0
+  for (const { member, text } of paragraphs) {
+    const element = member.slice(requestId.length + 1)
+    const parts = parse(text)
+    const names = namesOf(parts)
+    const linkable = stretches(parts).filter(isLinkable)
+    let open = await read($, memberOf(openStretches, { requestId: member }))
+    if (action === 'close') {
+      changed += linkable.filter(stretch => open.includes(stretch.key)).length
+      if (open.length > 0) await keepOpen($, requestId, element, { open: [] })
+      open = []
+    } else {
+      for (const stretch of linkable.filter(one => !open.includes(one.key))) {
+        open = [...open, stretch.key]
+        changed += 1
+        await keepOpen($, requestId, element, { open, opened: { ...openedOf(stretch, names), key: stretch.key } })
+      }
+    }
+    // The paragraph's Client takes the whole list at its next frame, with no growth.
+    await update($, memberOf(askedStretch, { requestId: member }), last => ({ key: '', action, n: (last?.n ?? 0) + 1, open }))
+  }
+  if (action === 'open') return changed === 0 ? 'Every stretch of the newest reply is already open.' : `Opened ${changed} ${changed === 1 ? 'stretch' : 'stretches'} of the newest reply.`
+  return changed === 0 ? 'No stretch of the newest reply is open.' : `Closed ${changed} ${changed === 1 ? 'stretch' : 'stretches'} of the newest reply.`
 }
 
 /**

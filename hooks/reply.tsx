@@ -21,8 +21,11 @@ import type { Segment, Stretch } from './parse'
  */
 export type Tint = { words: string; closer: string }
 
-/** A stretch the reader asked to open or close from the keyboard, numbered so each ask acts once. */
-type Ask = { key: string; action: Action; n: number }
+/**
+ * A stretch the reader asked to open or close from the keyboard, numbered so each ask acts once; with
+ * `open`, the whole list of open stretches /cc-stretch:stretch open or close set, taken at once.
+ */
+type Ask = { key: string; action: Action; n: number; open?: string[] }
 
 /** While letters show: whether typing one opens or closes, and the letter of each stretch they cover. */
 type Letters = { action: Action; keys: Record<string, string> }
@@ -547,6 +550,10 @@ function tick(surface: ClientSurface<State>) {
   const state = surface.state
   const ask = asks.get(surface)
   if (state !== undefined && ask !== undefined && ask.n > state.asked) {
+    if (ask.open !== undefined) {
+      surface.setState({ ...state, open: ask.open, growth: null, asked: ask.n })
+      return
+    }
     // The ask is spent with no change when its stretch cannot be pressed for it.
     if (!openOrClose(surface, ask.action, ask.key, ask.n)) surface.setState({ ...state, asked: ask.n })
     return
