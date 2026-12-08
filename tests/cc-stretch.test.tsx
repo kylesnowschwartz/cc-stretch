@@ -3276,6 +3276,44 @@ describe('the fork defaults', () => {
     })
   }
 
+  const TWO = 'One {{cat|cat, black,}} and {{dog|dog, brown,}} here.'
+  const openBoth = async (ui: Mounted) => {
+    await pressOn(ui, 'cat')
+    await ui.advance(2000)
+    await pressOn(ui, 'dog')
+    await ui.advance(2000)
+  }
+
+  test('under a section style every opened stretch takes the planMode colour, unfaded', async ($, on) => {
+    underStyle(on, FORK_STYLE)
+    const ui = await mountReply($, FULLSCREEN, TWO)
+    await openBoth(ui)
+    expect(await coloursOf(ui, 'black,')).toEqual(['planMode'])
+    expect(await coloursOf(ui, 'brown,')).toEqual(['planMode'])
+    expect(await coloursOf(ui, '«')).toEqual(['planMode', 'planMode'])
+    await ui.unmount()
+  })
+
+  test('under a section style with a named palette every opened stretch takes its third colour', { options: { palette: 'dark' } }, async ($, on) => {
+    underStyle(on, FORK_STYLE)
+    const ui = await mountReply($, FULLSCREEN, TWO)
+    await openBoth(ui)
+    expect(await coloursOf(ui, 'black,')).toEqual([SOFT[2]])
+    expect(await coloursOf(ui, 'brown,')).toEqual([SOFT[2]])
+    await ui.unmount()
+  })
+
+  for (const style of ['Explanatory', 'cc-stretch:stretchtext']) {
+    test(`under ${style} opened stretches still take colours in turn`, async ($, on) => {
+      underStyle(on, style)
+      const ui = await mountReply($, FULLSCREEN, TWO)
+      await openBoth(ui)
+      expect(await coloursOf(ui, 'black,')).toEqual(['warning'])
+      expect(await coloursOf(ui, 'brown,')).toEqual(['autoAccept'])
+      await ui.unmount()
+    })
+  }
+
   test('motion grow, set, grows under a cc-stretch output style too', { options: { motion: 'grow' } }, async ($, on) => {
     underStyle(on, FORK_STYLE)
     const ui = await mountReply($, FULLSCREEN)

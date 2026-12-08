@@ -106,6 +106,14 @@ const HUES = BASE.dark.length
 const THEME_COLOURS = (['warning', 'autoAccept', 'planMode', 'claude'] as const satisfies { length: typeof HUES }).map(key => ({ soft: key, faded: key }))
 /** `count`, or the next count when `count` would give the colour of the stretch holding it, whose count is `parent`. */
 const hueAfter = (count: number, parent: number | undefined) => (parent !== undefined && count % HUES === parent % HUES ? count + 1 : count)
+/**
+ * Under one of the fork's section styles (an own style other than the inline one), every opened
+ * stretch takes the same colour, the palette's planMode entry, unfaded: each hue of `palette` is that entry.
+ */
+const inSectionHue = <Entry extends { soft: string; faded: string }>(palette: Entry[], style: string): Entry[] => {
+  const one = palette[2]
+  return one === undefined || !isOwnStyle(style) || style === OUTPUT_STYLE ? palette : palette.map(() => ({ ...one, faded: one.soft }))
+}
 /** The colours (a palette entry) a count or a place picks, taken in turn. */
 const colourAt = <Entry,>(palette: readonly Entry[], n: number): Entry | undefined => palette[n % HUES]
 
@@ -692,8 +700,9 @@ export const register: Register = (on, options) => {
       const named = forcedPalette !== '' ? forcedPalette : isColoured ? await themePaletteOf($) : ''
       // Where neither names a palette, the words take the theme's own colours. A highlight there stays
       // the dark palette's: its text is picked to read on it, whatever the screen.
-      const palette = PALETTES[named === '' ? 'dark' : named]
-      const wordColours = named === '' ? THEME_COLOURS : palette
+      const style = await outputStyleOf($)
+      const palette = inSectionHue(PALETTES[named === '' ? 'dark' : named], style)
+      const wordColours = inSectionHue<{ soft: string; faded: string }>(named === '' ? THEME_COLOURS : PALETTES[named], style)
       const paragraphs = paragraphsOf(text).map((paragraph, i) => ({ ...paragraph, key: `paragraph-${i}`, member: `${e.requestId}#paragraph-${i}` }))
       const holding = paragraphs.filter(p => p.hasStretch)
       const places = isTinted ? placesOf(holding) : undefined
