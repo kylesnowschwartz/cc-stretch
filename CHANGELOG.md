@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.7.8 — 2026-12-12
+
+- `cc-stretch:bottom-line-stretch`: `Next:` starts with "I" or "You" and a verb, and holds no
+  pointer, fact or offer. `You:` holds one decision in each bullet, has `Recommend:` only when the
+  reader has a choice, asks for no permission that the reader's instructions already give, and is
+  left out when nothing is needed. `Above:` names first a section that holds decisions made for
+  the reader, or limits.
+
 ## 0.7.7 — 2026-12-12
 
 - `cc-stretch:bottom-line-stretch` limits the `Unresolved:` bullet to four kinds of open risk: a

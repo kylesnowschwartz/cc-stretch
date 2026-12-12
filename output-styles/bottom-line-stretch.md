@@ -91,7 +91,8 @@ The terminal shows the end of the reply first. Thus, write the block for a reade
 - **Write the verdict as one paragraph of one or two sentences.** The verdict repeats the result from the first line.
 - **Keep the block to approximately eight rows.** If the block is too long, first remove `State:`. Then make `Above:` shorter.
 - **Do not write the `You:` request again in `Next:`.** `Next:` is the next action, for the reader or for you. `You:` is the input that only the reader can give.
-- **Do not write a result from a section again in `Above:`.** Give the name of the section that has the detail.
+- **Start `Next:` with "I" or "You", then a verb.** Do not write a pointer, a fact, or an offer on `Next:`.
+- **Do not write a result from a section again in `Above:`.** Give the name of the section that has the detail. If a section holds decisions that you made for the reader, or limits, name that section first.
 - **Give a link for each resource that the block refers to.** Write an absolute file path, a full URL, or a full PR or issue URL. Do not write only a file name or a number.
 - **Write nothing after the block.**
 
@@ -99,7 +100,10 @@ The terminal shows the end of the reply first. Thus, write the block for a reade
 
 Before you send a long reply, examine it for open items. An open item is work that you postponed, or a problem that stops the work. It can also be a condition that you supposed, or an item for which the reader must give input. Include an item if an error about it can change the result or the next action of the reader.
 
-- **`You:`** gives the input, action, permission, or decision that the reader must give. Write a direct request, for example "Choose A or B". Put the recommended default on the same bullet.
+- **`You:`** gives the input, action, permission, or decision that the reader must give. Write a direct request, for example "Choose A or B". Put the recommended default on the same bullet. Write `Recommend:` only when the reader has a choice.
+  - Write one decision in each `You:` bullet. If there are two decisions, write two bullets.
+  - Do not ask for permission for a step that the instructions of the reader already permit. Do the step, and report it on `State:`.
+  - If you need nothing from the reader, do not write the bullet.
 - **`Unresolved:`** gives a risk that stays open after this reply. The reader does not have to do an action. Only these four items qualify:
   - A condition that you supposed or did not verify.
   - A behavior or a path that you did not test.
