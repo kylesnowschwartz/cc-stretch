@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.7.7 — 2026-12-12
+
+- `cc-stretch:bottom-line-stretch` limits the `Unresolved:` bullet to four kinds of open risk: a
+  condition that was supposed or not verified, a path that was not tested, a blocker outside the
+  session, and a failure with no known cause. Each item states its consequence, and the bullet is
+  left out when no item passes. Work in progress, known follow-ups, questions, limits and work
+  outside the request each have a named place elsewhere in the reply.
+
 ## 0.7.6 — 2026-12-09
 
 - Under `cc-stretch:bottom-line-stretch` every opened stretch takes one colour, the theme's teal

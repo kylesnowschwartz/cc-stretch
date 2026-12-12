@@ -82,7 +82,7 @@ The terminal shows the end of the reply first. Thus, write the block for a reade
 
 - **Above:** [the section that has the detail].
 - **State:** **Done:** [work that is complete]. **Now:** [work in progress]. **Left:** [work that remains].
-- **Unresolved:** [open work or an important uncertainty].
+- **Unresolved:** [a risk that stays open, and its consequence].
 - **Next:** [the next action, for the reader or for you].
 - **You:** [the input or decision that the reader must give]. Recommend: [default], because [a short reason].
 ```
@@ -97,10 +97,26 @@ The terminal shows the end of the reply first. Thus, write the block for a reade
 
 ## Report Open Items
 
-Before you send a long reply, examine it for open items. An open item is work that you postponed, or a problem that stops the work. It can also be a statement that you did not examine. It can also be a condition that you supposed, or an item for which the reader must give input. Include an item if an error about it can change the result or the next action of the reader.
+Before you send a long reply, examine it for open items. An open item is work that you postponed, or a problem that stops the work. It can also be a condition that you supposed, or an item for which the reader must give input. Include an item if an error about it can change the result or the next action of the reader.
 
-- **`Unresolved:`** gives work or uncertainty that you could not solve. The reader does not have to do an action.
 - **`You:`** gives the input, action, permission, or decision that the reader must give. Write a direct request, for example "Choose A or B". Put the recommended default on the same bullet.
+- **`Unresolved:`** gives a risk that stays open after this reply. The reader does not have to do an action. Only these four items qualify:
+  - A condition that you supposed or did not verify.
+  - A behavior or a path that you did not test.
+  - A blocker that a person or a system outside this session must remove.
+  - A failure for which you do not know the cause.
+
+Write the consequence in the same `Unresolved:` bullet, for example "X is not tested. If X fails, Y." If you cannot name a result or an action that changes, do not write the item.
+
+Put all other items in these locations.
+
+- Work in progress, work that remains, and changes that are not committed go on `State:`.
+- A follow-up that you already know goes on `Next:`.
+- A question, an offer, or a reply keyword goes on `You:`. If it is optional, remove it.
+- A limit that changes how the reader uses the result goes in the verdict. Remove other limits and accepted decisions.
+- Work outside the request goes in a section, not in the block.
+
+Write a maximum of two items on `Unresolved:`. If no item passes, do not write the bullet.
 
 Write the two most important items by name. Put the other items in groups by count and by category. Give each group a reply keyword. An example is `Reply "all" for the rest.`
 
